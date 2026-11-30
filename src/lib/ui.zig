@@ -21,6 +21,8 @@ const raster = @import("raster2d.zig");
 pub const max_nodes: usize = 64;
 pub const max_text: usize = 96;
 pub const max_damage_rects: usize = 16;
+pub const max_dimension: i32 = 4096;
+pub const max_grow: u32 = 1024;
 
 pub const NodeId = u16;
 pub const none: NodeId = 0xffff;
@@ -33,13 +35,20 @@ pub const Error = error{
     TextTooLong,
     InvalidText,
     InvalidConfig,
-    InvalidTheme,
+    OutOfRange,
     InvalidFocus,
 };
 
 pub const ThemeId = enum { dark, light };
 
 pub const Kind = enum { column, row, label, button, spacer, divider };
+
+fn isContainer(kind: Kind) bool {
+    return switch (kind) {
+        .column, .row => true,
+        else => false,
+    };
+}
 
 pub const Action = enum(u16) {
     none = 0,
@@ -107,7 +116,6 @@ pub const Metrics = struct {
     hairline: i32 = 1,
     focus_ring: i32 = 3,
     title_px: u16 = 26,
-    heading_px: u16 = 18,
     body_px: u16 = 15,
     small_px: u16 = 12,
 };
@@ -446,7 +454,6 @@ pub const Ui = struct {
     pressed: NodeId = none,
     damage: gfx.Damage = .{},
     layout_dirty: bool = true,
-    last_render: RenderStats = .{},
 
     pub fn init(renderer: *font.Renderer, theme_id: ThemeId, bounds: gfx.Rect) Error!Ui {
         if (bounds.isEmpty() or bounds.w > 4096 or bounds.h > 4096) return error.InvalidGeometry;
@@ -473,13 +480,31 @@ pub const Ui = struct {
         return &self.nodes[id];
     }
 
-    pub fn nodeMut(self: *Ui, id: NodeId) *Widget {
-        return &self.nodes[id];
-    }
-
     pub fn text(self: *const Ui, id: NodeId) []const u8 {
         const n = &self.nodes[id];
         return n.text_buf[0..n.text_len];
+    }
+
+    pub fn isEffectivelyVisible(self: *const Ui, id: NodeId) bool {
+        var cursor = id;
+        while (cursor != none) {
+            if (cursor >= self.node_count) return false;
+            const n = &self.nodes[cursor];
+            if (!n.visible) return false;
+            cursor = n.parent;
+        }
+        return true;
+    }
+
+    pub fn isEffectivelyEnabled(self: *const Ui, id: NodeId) bool {
+        var cursor = id;
+        while (cursor != none) {
+            if (cursor >= self.node_count) return false;
+            const n = &self.nodes[cursor];
+            if (!n.enabled) return false;
+            cursor = n.parent;
+        }
+        return true;
     }
 
     pub fn add(
@@ -492,10 +517,12 @@ pub const Ui = struct {
     ) Error!NodeId {
         if (self.node_count >= max_nodes) return error.TooManyNodes;
         if (parent == none or parent >= self.node_count) return error.InvalidParent;
+        if (!isContainer(self.nodes[parent].kind)) return error.InvalidParent;
         if (text_in.len > max_text) return error.TextTooLong;
         if (!std.unicode.utf8ValidateSlice(text_in)) return error.InvalidText;
         const button_style = style == .button or style == .button_primary;
         if ((kind == .button) != button_style) return error.InvalidConfig;
+        if (kind != .button and action != .none) return error.InvalidConfig;
         if (kind != .label and kind != .button and text_in.len != 0) return error.InvalidText;
         const id: NodeId = @intCast(self.node_count);
         var w = Widget{
@@ -533,17 +560,19 @@ pub const Ui = struct {
         {
             return error.InvalidConfig;
         }
+        if (config.basis_w > max_dimension or config.basis_h > max_dimension or
+            config.min_w > max_dimension or config.min_h > max_dimension or
+            config.max_w > max_dimension or config.max_h > max_dimension or
+            config.grow > max_grow)
+        {
+            return error.OutOfRange;
+        }
         if ((config.max_w != 0 and config.max_w < config.min_w) or
             (config.max_h != 0 and config.max_h < config.min_h))
         {
             return error.InvalidConfig;
         }
         const w = &self.nodes[id];
-        if (w.kind == .label or w.kind == .button or w.kind == .divider) {
-            // Leaves have no children, but can still grow along the parent's
-            // main axis (for example a label that pushes its value to the end
-            // of a settings row).
-        }
         w.grow = config.grow;
         w.basis_w = config.basis_w;
         w.basis_h = config.basis_h;
@@ -584,8 +613,8 @@ pub const Ui = struct {
         const w = &self.nodes[id];
         if (w.visible == visible) return;
         w.visible = visible;
-        if (!visible and self.focused == id) self.focused = none;
-        if (!visible and self.pressed == id) self.pressed = none;
+        if (self.focused != none and !self.isEffectivelyVisible(self.focused)) self.focused = none;
+        if (self.pressed != none and !self.isEffectivelyVisible(self.pressed)) self.pressed = none;
         self.layout_dirty = true;
         self.invalidateAll();
     }
@@ -595,8 +624,8 @@ pub const Ui = struct {
         const w = &self.nodes[id];
         if (w.enabled == enabled) return;
         w.enabled = enabled;
-        if (!enabled and self.focused == id) self.focused = none;
-        if (!enabled and self.pressed == id) self.pressed = none;
+        if (self.focused != none and !self.isEffectivelyEnabled(self.focused)) self.focused = none;
+        if (self.pressed != none and !self.isEffectivelyEnabled(self.pressed)) self.pressed = none;
         self.invalidateAll();
     }
 
@@ -604,7 +633,7 @@ pub const Ui = struct {
         if (id != none) {
             if (id >= self.node_count) return error.InvalidFocus;
             const w = &self.nodes[id];
-            if (!w.focusable or !w.visible or !w.enabled) return error.InvalidFocus;
+            if (!w.focusable or !self.isEffectivelyVisible(id) or !self.isEffectivelyEnabled(id)) return error.InvalidFocus;
         }
         if (self.focused == id) return;
         if (self.focused != none) self.invalidateNode(self.focused);
@@ -629,7 +658,7 @@ pub const Ui = struct {
                 index = (start + step + offset) % self.node_count;
             }
             const w = &self.nodes[index];
-            if (w.focusable and w.visible and w.enabled) {
+            if (w.focusable and self.isEffectivelyVisible(@intCast(index)) and self.isEffectivelyEnabled(@intCast(index))) {
                 self.setFocus(@intCast(index)) catch return false;
                 return true;
             }
@@ -661,7 +690,8 @@ pub const Ui = struct {
         while (i > 0) {
             i -= 1;
             const w = &self.nodes[i];
-            if (!w.visible or !w.focusable or !w.enabled) continue;
+            if (!w.focusable or !self.isEffectivelyVisible(@intCast(i)) or
+                !self.isEffectivelyEnabled(@intCast(i))) continue;
             if (x >= w.rect.x and x < w.rect.right() and y >= w.rect.y and y < w.rect.bottom()) {
                 return @intCast(i);
             }
@@ -703,14 +733,14 @@ pub const Ui = struct {
     fn activate(self: *Ui, id: NodeId) EventResult {
         if (id >= self.node_count) return .{ .handled = false };
         const w = &self.nodes[id];
-        if (!w.focusable or !w.visible or !w.enabled) return .{ .handled = false };
+        if (!w.focusable or !self.isEffectivelyVisible(id) or !self.isEffectivelyEnabled(id)) return .{ .handled = false };
         return .{ .handled = true, .action = w.action };
     }
 
     /// Lay the tree out inside a new root rectangle. Returns true when the
     /// layout changed. All constraints were validated by `configure`.
     pub fn layout(self: *Ui, bounds: gfx.Rect) Error!bool {
-        if (bounds.isEmpty()) return error.InvalidGeometry;
+        if (bounds.isEmpty() or bounds.w > max_dimension or bounds.h > max_dimension) return error.InvalidGeometry;
         if (std.meta.eql(bounds, self.bounds) and !self.layout_dirty) return false;
         self.bounds = bounds;
         self.layoutNode(self.root, bounds);
@@ -763,7 +793,7 @@ pub const Ui = struct {
                 var count: i32 = 0;
                 while (child != none) : (child = self.nodes[child].next_sibling) {
                     const c = &self.nodes[child];
-                    if (!c.visible) continue;
+                    if (!self.isEffectivelyVisible(child)) continue;
                     const cs = self.measureNode(child, inner_w, inner_h);
                     const cmain = if (w.kind == .row) (if (c.basis_w != 0) c.basis_w else cs.w) else (if (c.basis_h != 0) c.basis_h else cs.h);
                     const ccross = if (w.kind == .row) (if (c.basis_h != 0) c.basis_h else cs.h) else (if (c.basis_w != 0) c.basis_w else cs.w);
@@ -804,7 +834,7 @@ pub const Ui = struct {
         var child = w.first_child;
         while (child != none) : (child = self.nodes[child].next_sibling) {
             const c = &self.nodes[child];
-            if (!c.visible) continue;
+            if (!self.isEffectivelyVisible(child)) continue;
             const size = self.measureNode(child, inner.w, inner.h);
             const main = if (w.kind == .row)
                 (if (c.basis_w != 0) c.basis_w else size.w)
@@ -822,8 +852,8 @@ pub const Ui = struct {
         child = w.first_child;
         while (child != none) : (child = self.nodes[child].next_sibling) {
             const c = &self.nodes[child];
-            if (!c.visible) continue;
-            const size = self.measureNode(child, inner.w, inner.h);
+            if (!self.isEffectivelyVisible(child)) continue;
+            const size = Size{ .w = c.intrinsic_w, .h = c.intrinsic_h };
             var main = if (w.kind == .row)
                 (if (c.basis_w != 0) c.basis_w else size.w)
             else
@@ -869,10 +899,7 @@ pub const Ui = struct {
             _ = self.layout(surface.bounds()) catch false;
         }
         var stats = RenderStats{ .nodes = @intCast(self.node_count) };
-        if (self.damage.count == 0) {
-            self.last_render = stats;
-            return stats;
-        }
+        if (self.damage.count == 0) return stats;
         stats.damage = self.damage;
         const dirty = self.damage;
         self.damage.reset();
@@ -885,16 +912,16 @@ pub const Ui = struct {
             var id: usize = 0;
             while (id < self.node_count) : (id += 1) {
                 const w = &self.nodes[id];
-                if (!w.visible or w.rect.isEmpty()) continue;
+                if (!self.isEffectivelyVisible(@intCast(id)) or w.rect.isEmpty()) continue;
                 if (gfx.Rect.intersect(w.rect, rect) == null) continue;
                 self.drawNode(surface, @intCast(id), th);
             }
-            if (self.focused != none) self.drawFocus(surface, self.focused, th);
+            if (self.focused != none and self.isEffectivelyVisible(self.focused) and
+                self.isEffectivelyEnabled(self.focused)) self.drawFocus(surface, self.focused, th);
             surface.resetClip();
             stats.rects += 1;
             stats.pixels += @as(u64, @intCast(rect.w)) * @as(u64, @intCast(rect.h));
         }
-        self.last_render = stats;
         return stats;
     }
 
@@ -906,37 +933,36 @@ pub const Ui = struct {
             .divider => {
                 if (st.bg) |bg| surface.fillRect(w.rect.x, w.rect.y, w.rect.w, @max(1, st.min_h), bg);
             },
-            .column, .row => self.drawBox(surface, w.rect, st, th.metrics.hairline),
+            .column, .row => drawBox(surface, w.rect, st, th.metrics.hairline),
             .label => {
-                self.drawBox(surface, w.rect, st, th.metrics.hairline);
-                self.drawText(surface, id, st, th, false);
+                drawBox(surface, w.rect, st, th.metrics.hairline);
+                self.drawText(surface, id, st, false);
             },
             .button => {
-                self.drawBox(surface, w.rect, st, th.metrics.hairline);
-                self.drawText(surface, id, st, th, true);
+                drawBox(surface, w.rect, st, th.metrics.hairline);
+                self.drawText(surface, id, st, true);
             },
         }
     }
 
-    fn fillSurface(self: *Ui, surface: *gfx.Surface, rect: gfx.Rect, radius: i32, color: gfx.Color) void {
-        _ = self;
+    fn fillSurface(surface: *gfx.Surface, rect: gfx.Rect, radius: i32, color: gfx.Color) void {
         raster.fillRoundedRect(surface, rect, @intCast(@max(0, radius)), color);
     }
 
-    fn drawBox(self: *Ui, surface: *gfx.Surface, rect: gfx.Rect, st: ResolvedStyle, width: i32) void {
+    fn drawBox(surface: *gfx.Surface, rect: gfx.Rect, st: ResolvedStyle, width: i32) void {
         if (st.border != null and st.bg != null and width > 0 and
             rect.w > 2 * width and rect.h > 2 * width)
         {
-            self.fillSurface(surface, rect, st.radius, st.border.?);
+            fillSurface(surface, rect, st.radius, st.border.?);
             const inner = gfx.Rect{
                 .x = rect.x + width,
                 .y = rect.y + width,
                 .w = rect.w - 2 * width,
                 .h = rect.h - 2 * width,
             };
-            self.fillSurface(surface, inner, @max(0, st.radius - width), st.bg.?);
+            fillSurface(surface, inner, @max(0, st.radius - width), st.bg.?);
         } else if (st.bg) |bg| {
-            self.fillSurface(surface, rect, st.radius, bg);
+            fillSurface(surface, rect, st.radius, bg);
         } else if (st.border) |border| {
             // A bordered transparent node has no inner fill to carve; draw the
             // four straight strips rather than inventing a background colour.
@@ -947,11 +973,10 @@ pub const Ui = struct {
         }
     }
 
-    fn drawText(self: *Ui, surface: *gfx.Surface, id: NodeId, st: ResolvedStyle, th: Theme, centered: bool) void {
+    fn drawText(self: *Ui, surface: *gfx.Surface, id: NodeId, st: ResolvedStyle, centered: bool) void {
         const w = &self.nodes[id];
         const text_in = self.text(id);
         if (text_in.len == 0) return;
-        _ = th;
         const tw = self.measureText(text_in, st.font_px);
         const ascent = @divTrunc(self.renderer.font.ascentQ16(st.font_px) + 65_535, 65_536);
         const baseline = w.rect.y + @divTrunc(w.rect.h + ascent, 2);
@@ -984,7 +1009,8 @@ pub const Ui = struct {
         var i: usize = 0;
         while (i < self.node_count) : (i += 1) {
             const w = &self.nodes[i];
-            if (w.focusable and w.visible and w.enabled) n += 1;
+            if (w.focusable and self.isEffectivelyVisible(@intCast(i)) and
+                self.isEffectivelyEnabled(@intCast(i))) n += 1;
         }
         return n;
     }
@@ -993,7 +1019,7 @@ pub const Ui = struct {
         var i: usize = 1;
         while (i < self.node_count) : (i += 1) {
             const w = &self.nodes[i];
-            if (!w.visible) continue;
+            if (!self.isEffectivelyVisible(@intCast(i))) continue;
             const p = &self.nodes[w.parent];
             if (w.rect.x < p.rect.x or w.rect.y < p.rect.y or
                 w.rect.right() > p.rect.right() or w.rect.bottom() > p.rect.bottom())
@@ -1053,11 +1079,54 @@ test "invalid parent, overlong text, malformed config and bad focus are refused"
     try testing.expectError(error.TextTooLong, app.add(app.root, .label, .label, "x" ** (max_text + 1), .none));
     try testing.expectError(error.InvalidText, app.add(app.root, .row, .body, "text on a container", .none));
     try testing.expectError(error.InvalidConfig, app.add(app.root, .label, .button, "not a button", .none));
+    const label = try app.add(app.root, .label, .label, "leaf", .none);
+    try testing.expectError(error.InvalidParent, app.add(label, .label, .label, "child", .none));
+    try testing.expectError(error.InvalidConfig, app.add(app.root, .label, .label, "action", .save));
     const b = try app.add(app.root, .button, .button, "OK", .save);
     try testing.expectError(error.InvalidConfig, app.configure(b, .{ .min_w = 20, .max_w = 10 }));
     try testing.expectError(error.InvalidConfig, app.configure(b, .{ .basis_w = -1 }));
+    try testing.expectError(error.OutOfRange, app.configure(b, .{ .basis_w = max_dimension + 1 }));
+    try testing.expectError(error.OutOfRange, app.configure(b, .{ .grow = max_grow + 1 }));
+    try testing.expectError(error.InvalidGeometry, app.layout(.{ .x = 0, .y = 0, .w = max_dimension + 1, .h = 10 }));
     try testing.expectError(error.InvalidFocus, app.setFocus(0));
     try testing.expectError(error.InvalidFocus, app.setFocus(99));
+}
+
+test "hidden and disabled containers hide their descendants from focus, hit and layout" {
+    var r: font.Renderer = undefined;
+    var app: Ui = undefined;
+    try initTest(&r, &app, .dark);
+    const card = try app.add(app.root, .column, .card, "", .none);
+    const a = try app.add(card, .button, .button, "A", .save);
+    const b = try app.add(card, .button, .button, "B", .cancel);
+    const sibling = try app.add(app.root, .label, .label, "BELOW", .none);
+    try app.configure(card, .{ .basis_h = 200 });
+    _ = try app.layout(.{ .x = 0, .y = 0, .w = 800, .h = 600 });
+    const card_rect = app.node(card).rect;
+    const sibling_before = app.node(sibling).rect.y;
+    try app.setFocus(a);
+    try testing.expectEqual(a, app.hitTest(app.node(a).rect.x + 2, app.node(a).rect.y + 2));
+    try app.setVisible(card, false);
+    try testing.expectEqual(none, app.focusedNode());
+    try testing.expectEqual(@as(u16, 0), app.countFocusable());
+    try testing.expectEqual(none, app.hitTest(app.node(a).rect.x + 2, app.node(a).rect.y + 2));
+    try testing.expectError(error.InvalidFocus, app.setFocus(b));
+    _ = try app.layout(.{ .x = 0, .y = 0, .w = 800, .h = 600 });
+    try testing.expect(app.node(sibling).rect.y < sibling_before);
+    try testing.expect(app.boundsOk());
+    var pixels = [_]u8{0} ** (800 * 600 * 4);
+    var surface = try gfx.Surface.init(&pixels, 800, 600, 800 * 4, .bgrx8888);
+    _ = app.render(&surface);
+    try testing.expectEqual(app.theme().palette.background, surface.pixelAt(card_rect.x + 20, card_rect.y + 100));
+    try app.setVisible(card, true);
+    try app.setEnabled(card, false);
+    try testing.expectEqual(@as(u16, 0), app.countFocusable());
+    try testing.expectEqual(none, app.hitTest(app.node(b).rect.x + 2, app.node(b).rect.y + 2));
+    try app.setEnabled(card, true);
+    try testing.expectEqual(@as(u16, 2), app.countFocusable());
+    try app.setFocus(b);
+    try testing.expectEqual(b, app.focusedNode());
+    try testing.expect(app.boundsOk());
 }
 
 test "focus cycles only visible enabled controls and wraps" {

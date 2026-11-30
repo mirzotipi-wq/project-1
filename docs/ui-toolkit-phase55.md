@@ -59,9 +59,10 @@ proof. The screenshot is `docs/screenshots/ui55-settings.png`.
 
 ## Evidence
 
-Host suite: **299/299 pass**, up from 290 — nine new toolkit tests covering flex
-row/column layout and constraints, malformed parent/text/config/focus
-rejection, the 64-node cap, focus wrapping with hidden/disabled controls,
+Host suite: **300/300 pass**, up from 290 — ten new toolkit tests covering flex
+row/column layout and constraints, malformed parent/text/config/focus and
+oversized-constraint rejection, container-only parenting, the 64-node cap,
+ancestor-aware hiding for layout/drawing and hiding/disabling for focus/hit,
 pointer/keyboard action dispatch, distinct theme palettes, bounded invalidation
 and padded-stride rendering.
 
@@ -92,7 +93,8 @@ QEMU screendump:
 | focus ring | 1071,702 | 179,92,0 |
 
 The focus invalidation is **23,954 pixels in 3 rectangles** of the 1,024,000-pixel
-frame. A focus move redraws only the old/new ring regions; it does not repaint
+frame, and the harness pins all three numbers rather than accepting any partial
+damage. A focus move redraws only the old/new ring regions; it does not repaint
 the screen. The layer and front buffer are synchronized after every present.
 
 ### Negative control
@@ -155,12 +157,21 @@ timing varies with host and QEMU topology.
   header, list recycling or nested clip stack; phase 56 can build list controls
   on this core, but this core does not claim them.
 - **Flex subset.** No flex shrink, wrapping, baseline alignment, aspect ratio,
-  margins or per-side padding; constraints are integer pixels. Over-constrained
+  margins or per-side padding; constraints are integer pixels capped at 4096
+  (grow weight capped at 1024) and larger values are rejected. Over-constrained
   content can exceed its parent; the settings screen is checked with zero
   overflow, but the toolkit does not silently shrink arbitrary content.
+- **Actions belong to buttons.** `add` rejects a non-button node carrying an
+  action id, and only a focusable enabled button can return one; containers and
+  labels are not clickable.
 - **Focus model is linear.** Tab/shift-tab and arrow keys move through creation
   order; there is no spatial focus graph, roving tab index or type-ahead. Only
   buttons are focusable by default.
+- **Visibility is ancestor-aware, but there is no opacity stack.** Hiding a
+  container removes its descendants from layout, drawing, hit-testing and focus;
+  disabling it removes them from hit-testing and focus but still draws them with
+  their enabled styling. Showing it again triggers a full relayout. There is no
+  transition, animation or per-child clip.
 - **State is retained but not reactive.** Actions are returned to the caller;
   there is no observable model, binding language, undo stack or transaction.
   The live proof explicitly applies its theme change after receiving the panel

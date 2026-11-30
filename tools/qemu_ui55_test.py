@@ -36,6 +36,8 @@ DARK_BG = (12, 17, 22)
 DARK_ACCENT = (47, 120, 220)
 DARK_RING = (255, 206, 84)
 PROBE_NAMES = {"bg", "header", "card", "active", "save", "ring"}
+GOOD_SNAPSHOT = 0xE8B5F445
+BAD_SNAPSHOT = 0x9EF7CD93
 
 
 def load_rgb(ppm: Path):
@@ -86,8 +88,9 @@ def parse_evidence(output: str) -> tuple[int, dict[str, tuple[tuple[int, int, in
     )
     check(inval is not None, "invalidation evidence missing or not PASS:\n" + output[-5000:])
     damaged, rects, frame = (int(v) for v in inval.groups())
-    check(damaged > 0 and damaged < frame and 1 <= rects <= 16,
-          f"focus invalidation was not a bounded partial region: {damaged}/{frame} px, {rects} rects")
+    check(damaged == 23954 and rects == 3 and frame == 1024000,
+          f"focus invalidation changed: {damaged}/{frame} px, {rects} rects "
+          "(expected 23954/1024000 px, 3 rects)")
 
     present = re.search(
         r"ui present  : PASS layer 1280x800, synchronized yes, snapshot 0x([0-9a-f]{8})",
@@ -95,11 +98,13 @@ def parse_evidence(output: str) -> tuple[int, dict[str, tuple[tuple[int, int, in
     )
     check(present is not None, "UI layer was not synchronized:\n" + output[-5000:])
     snapshot = int(present.group(1), 16)
+    check(snapshot == GOOD_SNAPSHOT,
+          f"normal snapshot 0x{snapshot:08x} != expected 0x{GOOD_SNAPSHOT:08x}")
 
     return snapshot, parse_probes(output)
 
 
-def parse_negative(output: str) -> dict[str, tuple[tuple[int, int, int], int, int]]:
+def parse_negative(output: str) -> tuple[int, dict[str, tuple[tuple[int, int, int], int, int]]]:
     for line in (
         "ui build    : PASS 38 nodes, retained tree, 3 actions",
         "ui layout   : PASS 1280x800, root inset, 0 overflow",
@@ -112,7 +117,15 @@ def parse_negative(output: str) -> dict[str, tuple[tuple[int, int, int], int, in
         "ui verdict  : FAIL",
     ):
         check(line in output, f"negative UI evidence missing {line!r}:\n" + output[-5000:])
-    return parse_probes(output)
+    present = re.search(
+        r"ui present  : PASS layer 1280x800, synchronized yes, snapshot 0x([0-9a-f]{8})",
+        output,
+    )
+    check(present is not None, "negative UI layer snapshot missing:\n" + output[-5000:])
+    snapshot = int(present.group(1), 16)
+    check(snapshot == BAD_SNAPSHOT,
+          f"negative snapshot 0x{snapshot:08x} != expected 0x{BAD_SNAPSHOT:08x}")
+    return snapshot, parse_probes(output)
 
 
 def check_probes(image, probes) -> None:
@@ -193,7 +206,9 @@ def main() -> int:
         check(bad.count(" : FAIL") == 2,
               "the missing-theme fault produced more than the two expected failures:\n" + bad[-5000:])
 
-        bad_probes = parse_negative(bad)
+        bad_snapshot, bad_probes = parse_negative(bad)
+        check(bad_snapshot == BAD_SNAPSHOT,
+              f"negative snapshot 0x{bad_snapshot:08x} != expected 0x{BAD_SNAPSHOT:08x}")
         bad_ppm = machine.dir / "ui55-bad.ppm"
         machine.qmp.screendump(bad_ppm)
         bad_image = load_rgb(bad_ppm)

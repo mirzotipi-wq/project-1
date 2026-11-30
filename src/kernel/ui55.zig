@@ -23,42 +23,11 @@ var app: ui.Ui = undefined;
 var fault_armed: bool = false;
 
 const Ids = struct {
-    root: ui.NodeId,
     header: ui.NodeId,
-    title: ui.NodeId,
-    subtitle: ui.NodeId,
-    phase: ui.NodeId,
-    body: ui.NodeId,
-    sidebar: ui.NodeId,
-    nav_section: ui.NodeId,
-    general: ui.NodeId,
-    receipts: ui.NodeId,
-    payments: ui.NodeId,
-    display: ui.NodeId,
-    devices: ui.NodeId,
     card: ui.NodeId,
-    profile_section: ui.NodeId,
-    store_row: ui.NodeId,
-    store_label: ui.NodeId,
-    store_value: ui.NodeId,
-    terminal_row: ui.NodeId,
-    terminal_label: ui.NodeId,
-    terminal_value: ui.NodeId,
-    receipt_row: ui.NodeId,
-    receipt_label: ui.NodeId,
-    receipt_value: ui.NodeId,
-    divider: ui.NodeId,
-    appearance_section: ui.NodeId,
-    theme_row: ui.NodeId,
-    theme_label: ui.NodeId,
+    display: ui.NodeId,
     theme_value: ui.NodeId,
     theme_button: ui.NodeId,
-    density_row: ui.NodeId,
-    density_label: ui.NodeId,
-    density_value: ui.NodeId,
-    spacer: ui.NodeId,
-    footer: ui.NodeId,
-    footer_status: ui.NodeId,
     cancel: ui.NodeId,
     save: ui.NodeId,
 };
@@ -82,10 +51,6 @@ fn ensureRenderer() bool {
     return true;
 }
 
-fn configure(ui_app: *ui.Ui, id: ui.NodeId, config: ui.Config) void {
-    ui_app.configure(id, config) catch {};
-}
-
 fn buildSettings(ui_app: *ui.Ui, ids: *Ids) !void {
     const m = ui.getTheme(ui_app.theme_id).metrics;
     const root = ui_app.root;
@@ -103,34 +68,34 @@ fn buildSettings(ui_app: *ui.Ui, ids: *Ids) !void {
 
     const sidebar = try ui_app.add(body, .column, .sidebar, "", .none);
     try ui_app.configure(sidebar, .{ .basis_w = m.sidebar_w });
-    const nav_section = try ui_app.add(sidebar, .label, .section, "NAVIGATION", .none);
-    const general = try ui_app.add(sidebar, .label, .sidebar_item, "GENERAL", .none);
-    const receipts = try ui_app.add(sidebar, .label, .sidebar_item, "RECEIPTS", .none);
-    const payments = try ui_app.add(sidebar, .label, .sidebar_item, "PAYMENTS", .none);
+    _ = try ui_app.add(sidebar, .label, .section, "NAVIGATION", .none);
+    _ = try ui_app.add(sidebar, .label, .sidebar_item, "GENERAL", .none);
+    _ = try ui_app.add(sidebar, .label, .sidebar_item, "RECEIPTS", .none);
+    _ = try ui_app.add(sidebar, .label, .sidebar_item, "PAYMENTS", .none);
     const display = try ui_app.add(sidebar, .label, .sidebar_item_active, "DISPLAY", .none);
-    const devices = try ui_app.add(sidebar, .label, .sidebar_item, "DEVICES", .none);
+    _ = try ui_app.add(sidebar, .label, .sidebar_item, "DEVICES", .none);
 
     const card = try ui_app.add(body, .column, .card, "", .none);
     try ui_app.configure(card, .{ .grow = 1 });
-    const profile_section = try ui_app.add(card, .label, .section, "STORE PROFILE", .none);
+    _ = try ui_app.add(card, .label, .section, "STORE PROFILE", .none);
 
     const store_row = try ui_app.add(card, .row, .row, "", .none);
     const store_label = try ui_app.add(store_row, .label, .label, "Store name", .none);
     try ui_app.configure(store_label, .{ .grow = 1 });
-    const store_value = try ui_app.add(store_row, .label, .value, "CASSA MARKET 07", .none);
+    _ = try ui_app.add(store_row, .label, .value, "CASSA MARKET 07", .none);
 
     const terminal_row = try ui_app.add(card, .row, .row, "", .none);
     const terminal_label = try ui_app.add(terminal_row, .label, .label, "Terminal ID", .none);
     try ui_app.configure(terminal_label, .{ .grow = 1 });
-    const terminal_value = try ui_app.add(terminal_row, .label, .value, "T-07", .none);
+    _ = try ui_app.add(terminal_row, .label, .value, "T-07", .none);
 
     const receipt_row = try ui_app.add(card, .row, .row, "", .none);
     const receipt_label = try ui_app.add(receipt_row, .label, .label, "Receipt footer", .none);
     try ui_app.configure(receipt_label, .{ .grow = 1 });
-    const receipt_value = try ui_app.add(receipt_row, .label, .value, "THANK YOU", .none);
+    _ = try ui_app.add(receipt_row, .label, .value, "THANK YOU", .none);
 
-    const divider = try ui_app.add(card, .divider, .divider, "", .none);
-    const appearance_section = try ui_app.add(card, .label, .section, "APPEARANCE", .none);
+    _ = try ui_app.add(card, .divider, .divider, "", .none);
+    _ = try ui_app.add(card, .label, .section, "APPEARANCE", .none);
 
     const theme_row = try ui_app.add(card, .row, .row, "", .none);
     const theme_label = try ui_app.add(theme_row, .label, .label, "Theme", .none);
@@ -142,7 +107,7 @@ fn buildSettings(ui_app: *ui.Ui, ids: *Ids) !void {
     const density_row = try ui_app.add(card, .row, .row, "", .none);
     const density_label = try ui_app.add(density_row, .label, .label, "Density", .none);
     try ui_app.configure(density_label, .{ .grow = 1 });
-    const density_value = try ui_app.add(density_row, .label, .value, "COMFORTABLE", .none);
+    _ = try ui_app.add(density_row, .label, .value, "COMFORTABLE", .none);
 
     const spacer = try ui_app.add(card, .spacer, .body, "", .none);
     try ui_app.configure(spacer, .{ .grow = 1 });
@@ -157,42 +122,11 @@ fn buildSettings(ui_app: *ui.Ui, ids: *Ids) !void {
     try ui_app.configure(save, .{ .align_self = .center });
 
     ids.* = .{
-        .root = root,
         .header = header,
-        .title = title,
-        .subtitle = subtitle,
-        .phase = phase,
-        .body = body,
-        .sidebar = sidebar,
-        .nav_section = nav_section,
-        .general = general,
-        .receipts = receipts,
-        .payments = payments,
-        .display = display,
-        .devices = devices,
         .card = card,
-        .profile_section = profile_section,
-        .store_row = store_row,
-        .store_label = store_label,
-        .store_value = store_value,
-        .terminal_row = terminal_row,
-        .terminal_label = terminal_label,
-        .terminal_value = terminal_value,
-        .receipt_row = receipt_row,
-        .receipt_label = receipt_label,
-        .receipt_value = receipt_value,
-        .divider = divider,
-        .appearance_section = appearance_section,
-        .theme_row = theme_row,
-        .theme_label = theme_label,
+        .display = display,
         .theme_value = theme_value,
         .theme_button = theme_button,
-        .density_row = density_row,
-        .density_label = density_label,
-        .density_value = density_value,
-        .spacer = spacer,
-        .footer = footer,
-        .footer_status = footer_status,
         .cancel = cancel,
         .save = save,
     };
