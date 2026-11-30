@@ -70,7 +70,7 @@ QEMU 8.2.2, `tools/qemu_page_cache_test.py`:
   **22 cumulative readahead reads**, 0 readahead errors;
 - benchmark (earlier host): **8 sale-sized commits, 27–38 ms observed / 100 ms across
   verification runs** (the final verification run printed 38 ms); the current runner is
-  **20–34 ms** with the two-vCPU override described below, catalog
+  **20–37 ms** (latest fresh-clone verification 37 ms) with the two-vCPU override described below, catalog
   **16 reads / 1,264 B**, 88% hit;
 - pressure: **64/64 pages, 344 evictions, 88 writebacks, 20 flushes**, 0 dirty
   after the commits;
@@ -81,10 +81,10 @@ QEMU 8.2.2, `tools/qemu_page_cache_test.py`:
 **Runner-topology note (2026-11-30).** On the current four-host-CPU cloud runner the
 standard four-vCPU TCG topology starved the virtio completion poll: this harness measured
 **105–195 ms**, and the untouched phase-53 tree at `97c20a4` measured **122 ms** under the
-same topology. The unchanged harness passes at **20–34 ms** with its documented `QEMU`
+same topology. The unchanged harness passes at **20–37 ms** with its documented `QEMU`
 override using two vCPUs. No assertion, count, CRC, timeout or 100 ms budget was changed;
 the cache and commit path are unmodified. Treat 27–38 ms as the earlier-host result and
-20–34 ms as the current two-vCPU result, not as a 10× cache change.
+20–37 ms as the current two-vCPU result, not as a 10× cache change.
 
 Host tests: **225/225** (`zig build test`), including six page-cache tests for
 hit accounting, LRU, bounded write-back, readahead, writeback failure and

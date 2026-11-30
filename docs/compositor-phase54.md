@@ -105,7 +105,7 @@ screendumps: frame 0 is at `860,540`, frame 45 at `895,555`. The harness capture
 checks each tile centre and requires the two images to differ before it runs the full
 proof. This is a visual motion witness separate from the serial fps lines.
 
-`comp [test|inject|repair|info]` in `src/kernel/comp54.zig` builds a five-layer POS scene
+`comp [test|inject|repair|info|motion n]` in `src/kernel/comp54.zig` builds a five-layer POS scene
 on the real 1280×800 BGRX panel:
 
 - header (full width), receipt card, payment status card, scrolling list viewport and a
@@ -182,9 +182,12 @@ After the status transition, the kernel writes a magenta sentinel at `1279,799`,
 the pending damage, and presents only a **1×1 status pixel**. The sentinel is outside that
 rectangle. A full-frame present would erase it, so the QEMU screendump independently
 proves the damage copy did not overwrite the rest of the front buffer. The negative run
-keeps the sentinel and all unrelated checks PASS; only status, present and verdict fail.
-The dropped-present fault is deliberately left unpresented, so the sentinel path clears
-only its own 1×1 damage and the status card stays visibly amber.
+keeps the sentinel and all non-timing functional checks PASS; status, present and verdict
+must fail, while the cadence line is deliberately excluded from this control because a
+host/TCG stall can delay any animation independently of the injected fault. The clean run
+still enforces the strict cadence budget. The dropped-present fault is deliberately left
+unpresented, so the sentinel path clears only its own 1×1 damage and the status card stays
+visibly amber.
 
 The negative run used the same five layers and animation; the only difference is the
 dropped present, which is why the status/present failures are specific rather than a
@@ -220,7 +223,7 @@ assertion, count, CRC, timeout or budget changed:
 | CASSAFS | PASS; format/verify/corruption/fallback/absence |
 | VFS | PASS; mount/read/refusal/reboot |
 | VFS write | PASS; create 7 B `0xdb03992b`, overwrite 8 B `0x394478f0`; out-of-space and corruption refused |
-| page cache | PASS: sale commit **20–34 ms / 100 ms**, 64/64 pages, 344 evictions, 88 writebacks, 20 flushes, sale 33 B `0x12b569fa` (see topology note) |
+| page cache | PASS: sale commit **20–37 ms / 100 ms** across verification runs, 64/64 pages, 344 evictions, 88 writebacks, 20 flushes, sale 33 B `0x12b569fa` (see topology note) |
 | FAT32 | PASS; 10,000 rows / 220,021 B / max line 21 / CRC32C `0x8678e4e7` |
 | VFS46 | PASS; three backends, tmpfs/chmod/locks/watches/remount |
 | retail | PASS; 239 records, 64 receipts, 128 lines, subtotal 42,020, units 160, cash 16,540, variance +50 |
@@ -228,14 +231,14 @@ assertion, count, CRC, timeout or budget changed:
 | storage49 | PASS; retry/quarantine/BadBlock/fsck/scrub and durability |
 | recovery50 | PASS; generation/slots/rollback/factory reset/support bundle |
 | gfx51 | PASS; screenshot snapshot `0x27ae8280` |
-| raster52 | release PASS; 1920×1080 RGB565 500 primitives, **3,688–6,914 µs** across runs (main 4,692/4,819/5,674; fresh clone 3,688/3,913/6,914) |
+| raster52 | release PASS; 1920×1080 RGB565 500 primitives, **3,604–6,914 µs** across runs (main 4,692/4,819/5,674; fresh clone 3,604/3,652/3,820 and earlier 3,688/3,913/6,914) |
 | text53 | PASS; card `920×700` at `180,50`, snapshot `0x809a41f2`, title ink 977, price ink 1518, fault 618 |
 
 **Page-cache topology note.** This runner exposes four host CPUs. The page-cache harness
 boots four TCG vCPUs; on this runner the four-vCPU topology starved the virtio completion
 poll and measured 105–195 ms, while the untouched phase-53 tree at `97c20a4` measured
 **122 ms** under the same four-vCPU topology. That is an environment/QEMU regression, not
-a phase-54 change. The unchanged harness passes at **20–34 ms** using its documented `QEMU`
+a phase-54 change. The unchanged harness passes at **20–37 ms** using its documented `QEMU`
 override with two vCPUs; no test code, assertion, count, CRC or budget was modified. The
 phase-54 compositor proof still uses four vCPUs.
 
@@ -245,7 +248,7 @@ phase-54 compositor proof still uses four vCPUs.
   scroll hook and frame clock; eight host tests;
 - `src/kernel/comp54.zig` — live five-layer scene, receipt worker, animation, cursor,
   scroll, status transition and test-only dropped-present fault;
-- `src/kernel/shell.zig` — `comp [test|inject|repair|info]` dispatch and help;
+- `src/kernel/shell.zig` — `comp [test|inject|repair|info|motion n]` dispatch and help;
 - `src/tests.zig` — compositor host-test import;
 - `tools/qemu_comp54_test.py` — boots the real image, captures two `comp motion` poses,
   parses the compositor evidence including the front/back boundary and sentinel, samples

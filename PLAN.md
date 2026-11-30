@@ -3001,20 +3001,22 @@ snapshot is **`0x1204ca40`** (the final image additionally has the intentional m
 sentinel). The test-only `comp inject` drops the final status present: the panel
 holds stale amber `0xff8a5228`, the kernel prints `comp status : FAIL`, `comp present :
 FAIL` and `comp verdict : FAIL`, and a QEMU screendump confirms the amber card; all
-unrelated checks still PASS. `comp repair` returns the exact same snapshot and screenshot
+non-timing functional checks still PASS (the cadence line is intentionally excluded from
+the fault control because host stalls are not deterministic). `comp repair` returns the exact same snapshot and screenshot
 and PASS. **290/290 host tests (+8)**; `tools/qemu_comp54_test.py` parses the compositor
 evidence including the front/back boundary, motion poses and the exact screenshot pixels (`8,11,16` background, `18,28,44` header,
 `36,120,220` accent, `20,27,37` panel, `30,110,76` approved, `255,0,255` sentinel), requires the failed image
 difference to stay inside the status card, and archives
 `docs/screenshots/comp54-card.png`. All sixteen prior harnesses PASS one at a time on this
 tree: input **13 chars / 259 ms / 0 ms**, USB **4/4**, power **2319→3582 ms (1.54x)**,
-CASSAFS/VFS/VFS-write, page cache **20–34 ms / 64/64 / 344 evictions / 88 writebacks /
+CASSAFS/VFS/VFS-write, page cache **20–37 ms (latest 37) / 64/64 / 344 evictions / 88 writebacks /
 20 flushes / sale 33 B `0x12b569fa`** (two-vCPU TCG override on this four-host-CPU runner;
 the four-vCPU run and untouched phase-53 both measured 105–195 ms / 122 ms, an environment
 regression with no assertion changed), FAT32/VFS46 **10,000 rows / 220,021 B / max line
 21 / `0x8678e4e7`**, retail **239 records / 64 receipts / 128 lines**, sales48 **3
 transactions / 6 units / 1,555 cents**, storage49, recovery50 **1312 B / `0x66d093ce` / audit
-576 B**, gfx51 **`0x27ae8280`**, raster52 release **3,688–6,914 µs**, text53 card
+576 B**, gfx51 **`0x27ae8280`**, raster52 release **3,604–6,914 µs** (latest
+3,604/3,652/3,820), text53 card
 **`0x809a41f2`** with title ink **977→618** on the fault. Honest limits: QEMU exposes no
 hardware vsync or page flip, so the 60 Hz deadline is a software vblank and the final
 present is a CPU row copy; the cursor is software-composited, not a hardware plane; the
