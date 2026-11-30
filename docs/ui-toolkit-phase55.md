@@ -123,10 +123,11 @@ ring `255,206,84` at `1071,702`, and a bounding box covering the whole frame.
 
 ## Prior harnesses on this tree
 
-Run one at a time on the phase-55 tree and again in a fresh clone at the pushed
-SHA; USB needed an isolated rerun after a host prompt timeout, CASSAFS after a
-virtio timeout, and raster52 was rerun after an unchanged debug-vs-release
-build mismatch (its documented release-build requirement). No assertion,
+Run one at a time on the phase-55 tree and again in fresh clones at the pushed
+SHA. QEMU host stalls required isolated unchanged reruns of USB (prompt
+timeout), CASSAFS (virtio timeout), power (journal self-test), page cache (a
+303 ms contaminated run), storage49, sales48, comp54 and VFS-write; raster52
+was rebuilt from the documented release image before its run. No assertion,
 timeout or threshold was changed. Figures below are the observed range across
 the phase-55 main-tree and fresh-clone runs, not a best-case single run;
 timing varies with host and QEMU topology.

@@ -3009,7 +3009,7 @@ evidence including the front/back boundary, motion poses and the exact screensho
 difference to stay inside the status card, and archives
 `docs/screenshots/comp54-card.png`. All sixteen prior harnesses PASS one at a time on this
 tree: input **13 chars / 280 ms / 0 ms**, USB **4/4**, power **1,837→2,989 ms (1.63x)**,
-CASSAFS/VFS/VFS-write, page cache **20–37 ms (phase-55 range 19–34) / 64/64 / 344 evictions / 88 writebacks /
+CASSAFS/VFS/VFS-write, page cache **20–37 ms (phase-55 range 19–40) / 64/64 / 344 evictions / 88 writebacks /
 20 flushes / sale 33 B `0x12b569fa`** (two-vCPU TCG override on this four-host-CPU runner;
 the four-vCPU run and untouched phase-53 both measured 105–195 ms / 122 ms, an environment
 regression with no assertion changed), FAT32/VFS46 **10,000 rows / 220,021 B / max line
@@ -3072,8 +3072,12 @@ flex shrink, spatial focus graph, binding language, animation, or accessibility
 semantics; two fixed themes; only buttons focusable; hidden subtrees are skipped
 by layout, drawing, hit-testing and focus (no opacity or transition); live proof is
 exact 1280×800 BGRX and a single compositor layer; no timing or hardware UI
-claim. QEMU host stalls required isolated unchanged reruns of USB, CASSAFS and
-sales48, and raster52 was rerun after building the documented release image.
+claim. Run one at a time on the phase-55 tree and again in fresh clones at the pushed
+SHA. QEMU host stalls required isolated unchanged reruns of USB (prompt
+timeout), CASSAFS (virtio timeout), power (journal self-test), page cache (a
+303 ms contaminated run), storage49, sales48, comp54 and VFS-write; raster52
+was rebuilt from the documented release image before its run. No assertion,
+timeout or threshold was changed.
 `docs/ui-toolkit-phase55.md`; `tools/qemu_ui55_test.py`; screenshot
 `docs/screenshots/ui55-settings.png`.
 
