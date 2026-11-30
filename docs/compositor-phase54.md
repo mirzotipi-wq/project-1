@@ -231,7 +231,7 @@ assertion, count, CRC, timeout or budget changed:
 | storage49 | PASS; retry/quarantine/BadBlock/fsck/scrub and durability |
 | recovery50 | PASS; generation/slots/rollback/factory reset/support bundle |
 | gfx51 | PASS; screenshot snapshot `0x27ae8280` |
-| raster52 | release PASS; 1920×1080 RGB565 500 primitives, **3,604–6,914 µs** across runs (main 4,692/4,819/5,674; fresh clone 3,604/3,652/3,820 and earlier 3,688/3,913/6,914) |
+| raster52 | release PASS; 1920×1080 RGB565 500 primitives, **3,517–6,914 µs** across runs (main 4,692/4,819/5,674; fresh clones 3,517/3,584/3,678, 4,671/5,987/6,120 and earlier 3,604/3,652/3,820 / 3,688/3,913/6,914) |
 | text53 | PASS; card `920×700` at `180,50`, snapshot `0x809a41f2`, title ink 977, price ink 1518, fault 618 |
 
 **Page-cache topology note.** This runner exposes four host CPUs. The page-cache harness

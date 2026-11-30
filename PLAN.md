@@ -3015,8 +3015,8 @@ the four-vCPU run and untouched phase-53 both measured 105–195 ms / 122 ms, an
 regression with no assertion changed), FAT32/VFS46 **10,000 rows / 220,021 B / max line
 21 / `0x8678e4e7`**, retail **239 records / 64 receipts / 128 lines**, sales48 **3
 transactions / 6 units / 1,555 cents**, storage49, recovery50 **1312 B / `0x66d093ce` / audit
-576 B**, gfx51 **`0x27ae8280`**, raster52 release **3,604–6,914 µs** (latest
-3,604/3,652/3,820), text53 card
+576 B**, gfx51 **`0x27ae8280`**, raster52 release **3,517–6,914 µs** (latest
+4,671/5,987/6,120), text53 card
 **`0x809a41f2`** with title ink **977→618** on the fault. Honest limits: QEMU exposes no
 hardware vsync or page flip, so the 60 Hz deadline is a software vblank and the final
 present is a CPU row copy; the cursor is software-composited, not a hardware plane; the
