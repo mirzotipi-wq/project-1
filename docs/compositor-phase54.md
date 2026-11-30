@@ -100,6 +100,11 @@ booted image actually exercises.
 
 ## Live proof
 
+`comp motion <frame>` leaves a deterministic tile pose for two independent QEMU
+screendumps: frame 0 is at `860,540`, frame 45 at `895,555`. The harness captures both,
+checks each tile centre and requires the two images to differ before it runs the full
+proof. This is a visual motion witness separate from the serial fps lines.
+
 `comp [test|inject|repair|info]` in `src/kernel/comp54.zig` builds a five-layer POS scene
 on the real 1280×800 BGRX panel:
 
@@ -129,8 +134,9 @@ comp present : PASS front/back synchronized yes, snapshot 0x1204ca40
 comp verdict : PASS
 ```
 
-Across main-tree and fresh-clone verification runs the same build measured **59.8–59.9
-fps** with max intervals of **18–26 ms** and **0–1 late frame**. The damage peak is
+Across main-tree, fresh-clone and audit runs the same build measured **59.8–59.9 fps**
+(one contended host run stalled to 50.7 fps / 58.9 fps before passing unchanged in
+isolation) with max intervals of **18–29 ms** and **0–1 late frame**. The damage peak is
 **39,200 pixels (3.8%)** of the 1,024,000-pixel frame, average **21,309 pixels**. Render
 plus present costs **1.0–2.2 ms** per frame, leaving the rest of the 16.67 ms period for
 the rest of the OS.
@@ -147,8 +153,11 @@ The harness independently opens the QEMU screendump and requires exact pixels:
 | tile inner | 950,630 | 32,48,70 |
 | cursor centre | 842,666 | 245,248,252 |
 | scrolled list | 670,360 | 82,132,136 |
+| outside-damage sentinel | 1279,799 | 255,0,255 |
 
-Screenshot: `docs/screenshots/comp54-card.png`.
+Screenshot: `docs/screenshots/comp54-card.png` (the magenta corner is the intentional
+test-only sentinel; the `comp present` snapshot `0x1204ca40` is captured just before that
+sentinel is written so it remains the front/back synchronization checksum).
 
 ## Negative control
 
@@ -169,6 +178,14 @@ clears the fault; the next test must return the original snapshot **`0x1204ca40`
 exact same final image, and PASS. That is a real failure path, not a serial-only claim:
 the panel visibly holds the stale amber card while the back buffer holds green.
 
+After the status transition, the kernel writes a magenta sentinel at `1279,799`, clears
+the pending damage, and presents only a **1×1 status pixel**. The sentinel is outside that
+rectangle. A full-frame present would erase it, so the QEMU screendump independently
+proves the damage copy did not overwrite the rest of the front buffer. The negative run
+keeps the sentinel and all unrelated checks PASS; only status, present and verdict fail.
+The dropped-present fault is deliberately left unpresented, so the sentinel path clears
+only its own 1×1 damage and the status card stays visibly amber.
+
 The negative run used the same five layers and animation; the only difference is the
 dropped present, which is why the status/present failures are specific rather than a
 generic “something broke”.
@@ -184,7 +201,8 @@ new in phase 54:
 4. a padded front stride is honored and its row padding survives present;
 5. scroll clamps its source, leaves no damage on the hardware hook path and invalidates
    the software path;
-6. layer limits and invalid geometry are refused without allocation;
+6. layer limits and forged front surfaces (short pixels, bad stride, partial clip) are
+   refused without allocation;
 7. a 60 Hz frame clock counts cadence and late frames;
 8. damage is clipped to the target, present is a no-op without damage, and a later 3×3
    partial present leaves a sentinel pixel outside it untouched.
@@ -229,15 +247,19 @@ phase-54 compositor proof still uses four vCPUs.
   scroll, status transition and test-only dropped-present fault;
 - `src/kernel/shell.zig` — `comp [test|inject|repair|info]` dispatch and help;
 - `src/tests.zig` — compositor host-test import;
-- `tools/qemu_comp54_test.py` — boots the real image, parses the compositor evidence
-  including the front/back boundary, samples the final screendump, requires the
-  amber/different failed image with only status/present/verdict failing, repairs and
-  requires the exact original snapshot and image again;
+- `tools/qemu_comp54_test.py` — boots the real image, captures two `comp motion` poses,
+  parses the compositor evidence including the front/back boundary and sentinel, samples
+  the final screendump, requires the amber/different failed image with only
+  status/present/verdict failing, repairs and requires the exact original snapshot and
+  image again;
 - `docs/screenshots/comp54-card.png` — final repaired panel.
 
 ```sh
 zig build
 python3 tools/qemu_comp54_test.py
+# optional manual pose/screenshot:
+# comp motion 0
+# comp motion 45
 ```
 
 ## Honest limits
@@ -257,12 +279,15 @@ python3 tools/qemu_comp54_test.py
   the measured 59.8–59.9 fps is not a low-power idle result. WFE added a millisecond of jitter
   and was rejected for this proof.
 - **59.8–59.9 fps, not 60.0.** The 75-frame windows measured 59.8–59.9 fps with max
-  18–26 ms and 0–1 late frame. This is within the 0.1–0.2 fps reporting precision of the
-  60 Hz target but it is not a claim of a perfectly periodic hardware vblank.
+  18–29 ms and 0–1 late frame in uncontended runs; a contended host run stalled to
+  50.7/58.9 fps and correctly failed before passing unchanged in isolation. This is within
+  the 0.1–0.2 fps reporting precision of the 60 Hz target but it is not a claim of a
+  perfectly periodic hardware vblank.
 - **One full-screen compositor instance**, no window manager, overlap-aware occlusion
   culling, tile cache, transforms, rotation, rounded layer corners, or per-layer clipping
   beyond the source rectangle. Every damage rectangle is recomposited through all layers
-  that intersect it.
+  that intersect it. The live proof is intentionally exact-panel only; padded stride and
+  format support are host-tested, not a general live panel claim.
 - **Fixed bounds:** 16 layers, 8 damage rectangles, one back buffer. The live proof uses
   BGRX8888 and a 1280×800 panel; the pure API supports the phase-51 formats but only this
   geometry/format is proven live. The live proof now rejects any other panel outright; the

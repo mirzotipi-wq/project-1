@@ -93,6 +93,12 @@ pub const Compositor = struct {
     /// smaller panel cannot silently shear the image.
     pub fn init(front: gfx.Surface, back_pixels: []u8) Error!Compositor {
         if (front.width == 0 or front.height == 0) return error.InvalidGeometry;
+        const bpp = front.format.bytesPerPixel();
+        const row_bytes = std.math.mul(u32, front.width, bpp) catch return error.InvalidGeometry;
+        if (front.stride < row_bytes) return error.InvalidGeometry;
+        const needed = std.math.mul(usize, front.stride, front.height) catch return error.InvalidGeometry;
+        if (front.pixels.len < needed) return error.InvalidGeometry;
+        if (!std.meta.eql(front.clip_rect, front.bounds())) return error.InvalidGeometry;
         const back = gfx.Surface.init(
             back_pixels,
             front.width,
@@ -578,6 +584,15 @@ test "layer limits and invalid geometry are refused without allocation" {
     try testing.expectError(error.InvalidLayer, comp.addLayer(empty));
     var invalid_front = front;
     invalid_front.width = 0;
+    try testing.expectError(error.InvalidGeometry, Compositor.init(invalid_front, back_buf[0..]));
+    invalid_front = front;
+    invalid_front.pixels = front.pixels[0..1];
+    try testing.expectError(error.InvalidGeometry, Compositor.init(invalid_front, back_buf[0..]));
+    invalid_front = front;
+    invalid_front.stride = 4;
+    try testing.expectError(error.InvalidGeometry, Compositor.init(invalid_front, back_buf[0..]));
+    invalid_front = front;
+    invalid_front.clip_rect.w = 7;
     try testing.expectError(error.InvalidGeometry, Compositor.init(invalid_front, back_buf[0..]));
     var layers: [max_layers + 1]Layer = undefined;
     for (&layers) |*l| {

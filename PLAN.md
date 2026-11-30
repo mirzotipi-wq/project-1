@@ -2989,19 +2989,22 @@ and fails the target check on anything else rather than shearing the image.
 `src/kernel/comp54.zig` proves it live on the real 1280×800 BGRX panel: header, receipt,
 payment status, taller scrolling list and 140×140 tile over five layers, with an 80-line
 receipt worker printing from a scheduler thread pinned off the compositor core. A
-75-frame animation measured **59.8–59.9 fps**, avg **16 ms**, max **18–26 ms**, **0–1
-late**, with **39,200 px (3.8%)** peak damage and avg **21,309 px**; render **1,021–1,432
-µs**, present **443–771 µs**, total **1,464–2,204 µs/frame**. The cursor moves to **830,650** and restores black
+75-frame animation measured **59.8–59.9 fps**, avg **16 ms**, max **18–29 ms**, **0–1
+late**, with **39,200 px (3.8%)** peak damage and avg **21,309 px**; render **1,021–1,732
+µs**, present **443–771 µs**, total **1,464–2,502 µs/frame**. Two independent
+`comp motion` poses (`860,540` and `895,555`) produce different QEMU screendumps, and an
+outside-damage magenta sentinel at **1279,799** survives a 1×1 status present. The cursor moves to **830,650** and restores black
 at **900,600** (`old 0xff080b10`, `new 0xfff5f8fc`); the list scrolls source **0→140** in
 two steps (`hardware 0 software 2`, because bochs-display has no scanout offset); the
-status changes amber→green in both buffers; the full-frame snapshot is
-**`0x1204ca40`**. The test-only `comp inject` drops the final status present: the panel
+status changes amber→green in both buffers; the pre-sentinel full-frame synchronization
+snapshot is **`0x1204ca40`** (the final image additionally has the intentional magenta
+sentinel). The test-only `comp inject` drops the final status present: the panel
 holds stale amber `0xff8a5228`, the kernel prints `comp status : FAIL`, `comp present :
 FAIL` and `comp verdict : FAIL`, and a QEMU screendump confirms the amber card; all
 unrelated checks still PASS. `comp repair` returns the exact same snapshot and screenshot
 and PASS. **290/290 host tests (+8)**; `tools/qemu_comp54_test.py` parses the compositor
-evidence including the front/back boundary and the exact screenshot pixels (`8,11,16` background, `18,28,44` header,
-`36,120,220` accent, `20,27,37` panel, `30,110,76` approved), requires the failed image
+evidence including the front/back boundary, motion poses and the exact screenshot pixels (`8,11,16` background, `18,28,44` header,
+`36,120,220` accent, `20,27,37` panel, `30,110,76` approved, `255,0,255` sentinel), requires the failed image
 difference to stay inside the status card, and archives
 `docs/screenshots/comp54-card.png`. All sixteen prior harnesses PASS one at a time on this
 tree: input **13 chars / 259 ms / 0 ms**, USB **4/4**, power **2319→3582 ms (1.54x)**,

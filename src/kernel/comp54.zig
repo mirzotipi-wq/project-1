@@ -36,6 +36,9 @@ const STATUS_GREEN = gfx.rgb(30, 110, 76);
 const TILE_BG = gfx.rgb(24, 34, 50);
 const TILE_INNER = gfx.rgb(32, 48, 70);
 const CURSOR_INK = gfx.rgb(245, 248, 252);
+const SENTINEL = gfx.rgb(255, 0, 255);
+const SENTINEL_X: i32 = W - 1;
+const SENTINEL_Y: i32 = H - 1;
 
 const HEADER_RECT = gfx.Rect{ .x = 0, .y = 0, .w = 1280, .h = 80 };
 const RECEIPT_RECT = gfx.Rect{ .x = 40, .y = 110, .w = 580, .h = 420 };
@@ -220,13 +223,71 @@ pub fn command(heap_ptr: *heap.Heap, tokens: *std.mem.TokenIterator(u8, .scalar)
         write("  comp cadence : software vblank deadline, 60 Hz target\n", .{});
         write("  comp cursor  : independent RGBA cursor plane with old/new invalidation\n", .{});
         write("  comp scroll  : source viewport plus optional scanout-scroll hook\n", .{});
+        write("  comp motion  : leave the live tile at a known animation frame\n", .{});
+        return;
+    }
+    if (std.mem.eql(u8, sub, "motion")) {
+        const frame = std.fmt.parseInt(u32, tokens.next() orelse "0", 10) catch 0;
+        motion(heap_ptr, @min(frame, 300));
         return;
     }
     if (!std.mem.eql(u8, sub, "test")) {
-        write("  usage: comp [test|inject|repair|info]\n", .{});
+        write("  usage: comp [test|inject|repair|info|motion <frame>]\n", .{});
         return;
     }
     testCompositor(heap_ptr);
+}
+
+/// Leave the tile at one deterministic animation pose so an external QEMU
+/// screendump can compare two known frames without racing a live loop.
+fn motion(heap_ptr: *heap.Heap, target: u32) void {
+    const screen = fb.screen() orelse {
+        write("  comp motion  : FAIL (no framebuffer)\n", .{});
+        return;
+    };
+    if (screen.mode.width != W or screen.mode.height != H or
+        screen.mode.stride != W * 4 or mapFormat(screen.mode.format) != .bgrx8888)
+    {
+        write("  comp motion  : FAIL (proof requires 1280x800 bgrx8888)\n", .{});
+        return;
+    }
+    const back_mem = heap_ptr.alloc(W * H * 4, 16) orelse {
+        write("  comp motion  : FAIL (back buffer)\n", .{});
+        return;
+    };
+    defer heap_ptr.free(back_mem);
+    var tile = allocSurface(heap_ptr, TILE_SIZE, TILE_SIZE, .bgrx8888) orelse {
+        write("  comp motion  : FAIL (tile)\n", .{});
+        return;
+    };
+    defer heap_ptr.free(tile.mem.ptr);
+    paintTile(&tile.surface);
+    const front = gfx.Surface.init(screen.rawBytes(), screen.mode.width, screen.mode.height, screen.mode.stride, mapFormat(screen.mode.format)) catch {
+        write("  comp motion  : FAIL (framebuffer surface)\n", .{});
+        return;
+    };
+    var comp = compositor.Compositor.init(front, back_mem[0 .. W * H * 4]) catch {
+        write("  comp motion  : FAIL (compositor)\n", .{});
+        return;
+    };
+    comp.background = BG;
+    const index = comp.addLayer(compositor.Layer.full(&tile.surface, TILE_START_X, TILE_START_Y)) catch {
+        write("  comp motion  : FAIL (tile layer)\n", .{});
+        return;
+    };
+    var frame: u32 = 0;
+    while (frame <= target) : (frame += 1) {
+        const ax: i32 = @intCast(860 + (frame * 5) % 190);
+        const ay: i32 = @intCast(540 + (frame * 3) % 120);
+        comp.setLayerPosition(index, ax, ay) catch {};
+        _ = comp.render();
+        _ = comp.present();
+    }
+    const ax: i32 = @intCast(860 + (target * 5) % 190);
+    const ay: i32 = @intCast(540 + (target * 3) % 120);
+    write("  comp motion  : PASS frame {d} at {d},{d}, snapshot 0x{x:0>8}\n", .{
+        target, ax, ay, front.snapshot(),
+    });
 }
 
 fn testCompositor(heap_ptr: *heap.Heap) void {
@@ -307,7 +368,7 @@ fn testCompositor(heap_ptr: *heap.Heap) void {
     paintCursor(&cursor.surface);
 
     const raw = screen.rawBytes();
-    const front = gfx.Surface.init(raw, screen.mode.width, screen.mode.height, screen.mode.stride, mapFormat(screen.mode.format)) catch {
+    var front = gfx.Surface.init(raw, screen.mode.width, screen.mode.height, screen.mode.stride, mapFormat(screen.mode.format)) catch {
         write("  comp target  : FAIL (framebuffer surface geometry)\n", .{});
         write("  comp verdict : FAIL\n", .{});
         return;
@@ -492,6 +553,20 @@ fn testCompositor(heap_ptr: *heap.Heap) void {
         front.pixelAt(TILE_FINAL_X + 20, TILE_FINAL_Y + 40) == TILE_INNER and
         cursor_ok and scroll_ok;
 
+    const synced_snapshot = front.snapshot();
+
+    // A live present must not overwrite a front pixel outside its damage. Put a
+    // sentinel in the far corner, then present only one status pixel; a full-frame
+    // copy would erase the sentinel and the QEMU screendump would show it. Clear
+    // the pending damage first: the injected fault deliberately left the full
+    // status rectangle unpresented, and that must stay stale for the screenshot.
+    comp.damage.reset();
+    front.setPixel(SENTINEL_X, SENTINEL_Y, SENTINEL);
+    comp.invalidate(.{ .x = STATUS_RECT.x + 1, .y = STATUS_RECT.y + 1, .w = 1, .h = 1 });
+    _ = comp.render();
+    _ = comp.present();
+    const sentinel_ok = front.pixelAt(SENTINEL_X, SENTINEL_Y) == SENTINEL;
+
     write("  comp target  : PASS {d}x{d} bgrx8888, back {d} B\n", .{ W, H, W * H * 4 });
     write("  comp layers  : {s} {d} layers, z-order header>receipt>status>scroll>tile\n", .{
         if (layers_ok) "PASS" else "FAIL", comp.layer_count,
@@ -544,10 +619,13 @@ fn testCompositor(heap_ptr: *heap.Heap) void {
     write("  comp present : {s} front/back synchronized {s}, snapshot 0x{x:0>8}\n", .{
         if (present_ok) "PASS" else "FAIL",
         if (synced) "yes" else "no",
-        front.snapshot(),
+        synced_snapshot,
+    });
+    write("  comp sentinel: {s} outside-damage pixel 0x{x:0>8} at {d},{d}\n", .{
+        if (sentinel_ok) "PASS" else "FAIL", front.pixelAt(SENTINEL_X, SENTINEL_Y), SENTINEL_X, SENTINEL_Y,
     });
     const passed = double_ok and layers_ok and damage_ok and cursor_ok and scroll_ok and
-        anim_ok and receipt_ok and status_ok and present_ok and pixels_ok;
+        anim_ok and receipt_ok and status_ok and present_ok and pixels_ok and sentinel_ok;
     write("  comp verdict : {s}\n", .{if (passed) "PASS" else "FAIL"});
 }
 

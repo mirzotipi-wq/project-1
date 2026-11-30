@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Phase 54 compositor evidence harness.
 
-Boots the real aarch64 kernel under QEMU and runs `comp test`. The kernel builds
+Boots the real aarch64 kernel under QEMU, captures two known `comp motion`
+poses to prove the tile moves on the panel, and runs `comp test`. The kernel builds
 a five-layer POS scene in a 1280x800 back buffer, animates a tile over a 60 Hz
 software vblank while an 80-line receipt prints on a background thread, presents
 only damaged rectangles, moves the cursor plane, scrolls a taller list, and
@@ -38,6 +39,7 @@ STATUS_AMBER = (138, 82, 40)
 TILE_INNER = (32, 48, 70)
 CURSOR_INK = (245, 248, 252)
 SCROLL_FINAL = (82, 132, 136)
+SENTINEL = (255, 0, 255)
 
 STATUS_RECT = (660, 110, 1000, 320)
 
@@ -109,6 +111,8 @@ def parse_evidence(output: str) -> int:
         output,
     )
     check(present is not None, "front/back synchronization did not pass:\n" + output[-5000:])
+    check("comp sentinel: PASS outside-damage pixel 0xffff00ff at 1279,799" in output,
+          "partial present overwrote the outside-damage sentinel:\n" + output[-5000:])
     check("comp verdict : PASS" in output, "compositor verdict is not PASS:\n" + output[-5000:])
     check("comp verdict : FAIL" not in output, "PASS output also contains a FAIL verdict")
     return int(present.group(1), 16)
@@ -125,6 +129,7 @@ def check_final_pixels(image) -> None:
         ("tile", (950, 630), TILE_INNER),
         ("cursor", (842, 666), CURSOR_INK),
         ("scrolled list", (670, 360), SCROLL_FINAL),
+        ("outside-damage sentinel", (1279, 799), SENTINEL),
     )
     for name, (x, y), expected in checks:
         actual = image.getpixel((x, y))
@@ -137,6 +142,7 @@ def check_bad_pixels(image) -> None:
     check(image.getpixel((950, 630)) == TILE_INNER, "negative control disturbed the tile")
     check(image.getpixel((842, 666)) == CURSOR_INK, "negative control disturbed the cursor")
     check(image.getpixel((670, 360)) == SCROLL_FINAL, "negative control disturbed the scroll viewport")
+    check(image.getpixel((1279, 799)) == SENTINEL, "negative control disturbed the sentinel")
 
 
 def diff_bbox(a, b):
@@ -152,6 +158,27 @@ def main() -> int:
               "comp info did not describe the tree/present path:\n" + info[-2500:])
         check("software vblank" in info and "cursor plane" in info and "scanout-scroll" in info,
               "comp info did not describe cadence/cursor/scroll:\n" + info[-2500:])
+
+        # Two known poses captured by separate commands prove the tile layer really
+        # moves on the panel; this does not depend on the animation's serial lines.
+        m0 = machine.cmd("comp motion 0", 30.0)
+        check("comp motion  : PASS frame 0 at 860,540" in m0, "motion pose 0 missing:\n" + m0[-2000:])
+        shot0 = machine.dir / "comp54-motion0.ppm"
+        machine.qmp.screendump(shot0)
+        image0 = load_rgb(shot0)
+        m45 = machine.cmd("comp motion 45", 30.0)
+        check("comp motion  : PASS frame 45 at 895,555" in m45, "motion pose 45 missing:\n" + m45[-2000:])
+        shot45 = machine.dir / "comp54-motion45.ppm"
+        machine.qmp.screendump(shot45)
+        image45 = load_rgb(shot45)
+        check(image0.size == (1280, 800) and image45.size == (1280, 800),
+              "motion screendumps are not 1280x800")
+        check(image0.getpixel((880, 580)) == TILE_INNER and image45.getpixel((915, 595)) == TILE_INNER,
+              "motion poses do not show the tile at their reported coordinates")
+        check(image0.getpixel((5, 760)) == BG and image45.getpixel((5, 760)) == BG,
+              "motion poses changed the frame background")
+        check(diff_bbox(image0, image45) is not None,
+              "two motion poses produced an identical panel")
 
         good = machine.cmd("comp test", 90.0)
         log(good[-1600:].strip())
@@ -179,6 +206,7 @@ def main() -> int:
             "comp timing  : render",
             "comp receipt : PASS",
             "comp pixels  : PASS",
+            "comp sentinel: PASS",
         ):
             check(unaffected in bad, f"dropped present disturbed an unrelated check: {unaffected}\n" + bad[-5000:])
         check(bad.count(" : FAIL") == 3,
