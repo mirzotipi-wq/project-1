@@ -139,7 +139,7 @@ timing varies with host and QEMU topology.
 | gfx51 | PASS, snapshot `0x27ae8280` |
 | input | PASS, 13-char barcode, **261–280 ms**, delivery **0 ms** |
 | USB | 4/4 scenarios PASS |
-| power | PASS, normal **1.8–3.1 s** → critical **3.0–5.2 s (1.60–1.78x)** |
+| power | PASS, normal **1.8–3.1 s** → critical **3.0–5.2 s (1.34–1.78x)** |
 | CASSAFS / VFS / VFS-write | PASS |
 | page cache | PASS, sale commit **max 19–34 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
 | FAT32 / VFS46 | PASS, 10,000 rows / 220,021 B / max line 21 / `0x8678e4e7` |
