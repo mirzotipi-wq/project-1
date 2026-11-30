@@ -56,6 +56,7 @@ test {
     _ = @import("lib/gfx.zig");
     _ = @import("lib/raster2d.zig");
     _ = @import("lib/font.zig");
+    _ = @import("lib/compositor.zig");
     _ = @import("kernel/fb.zig");
 }
 
