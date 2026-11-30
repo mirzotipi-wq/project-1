@@ -3074,10 +3074,11 @@ by layout, drawing, hit-testing and focus (no opacity or transition); live proof
 exact 1280×800 BGRX and a single compositor layer; no timing or hardware UI
 claim. Run one at a time on the phase-55 tree and again in fresh clones at the pushed
 SHA. QEMU host stalls required isolated unchanged reruns of USB (prompt
-timeout), CASSAFS (virtio timeout), power (journal self-test), page cache (a
-303 ms contaminated run), storage49, sales48, comp54 and VFS-write; raster52
-was rebuilt from the documented release image before its run. No assertion,
-timeout or threshold was changed.
+timeout), CASSAFS (virtio timeout), power (journal self-test), page cache
+(303–306 ms contaminated runs), storage49, recovery50 (virtio timeout and CPU
+halt), sales48, comp54 and VFS-write; raster52 was rebuilt from the
+documented release image before its run. No assertion, timeout or threshold
+was changed.
 `docs/ui-toolkit-phase55.md`; `tools/qemu_ui55_test.py`; screenshot
 `docs/screenshots/ui55-settings.png`.
 

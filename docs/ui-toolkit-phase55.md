@@ -125,10 +125,11 @@ ring `255,206,84` at `1071,702`, and a bounding box covering the whole frame.
 
 Run one at a time on the phase-55 tree and again in fresh clones at the pushed
 SHA. QEMU host stalls required isolated unchanged reruns of USB (prompt
-timeout), CASSAFS (virtio timeout), power (journal self-test), page cache (a
-303 ms contaminated run), storage49, sales48, comp54 and VFS-write; raster52
-was rebuilt from the documented release image before its run. No assertion,
-timeout or threshold was changed. Figures below are the observed range across
+timeout), CASSAFS (virtio timeout), power (journal self-test), page cache
+(303–306 ms contaminated runs), storage49, recovery50 (virtio timeout and CPU
+halt), sales48, comp54 and VFS-write; raster52 was rebuilt from the
+documented release image before its run. No assertion, timeout or threshold
+was changed. Figures below are the observed range across
 the phase-55 main-tree and fresh-clone runs, not a best-case single run;
 timing varies with host and QEMU topology.
 
@@ -136,7 +137,7 @@ timing varies with host and QEMU topology.
 |---|---|
 | comp54 | PASS, **59.8–59.9 fps / avg 16 ms / max 18–29 ms / late 0–1**, snapshot **`0x1204ca40`**, sentinel `0xffff00ff` |
 | text53 | PASS, card `0x809a41f2`, title ink 977, fault 618 |
-| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **2.9–12.5 ms** min/median/max on the final timed frame (main 3,724/3,740/3,771; fresh clones 3,192/3,279/3,373, 3,459/4,385/4,432, 3,700/4,147/6,731, 3,016/3,097/6,734, 2,887/2,940/2,948 and 4,417/4,889/8,195, 4,763/4,941/11,497) |
+| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **2.9–12.5 ms** min/median/max on the final timed frame (main 3,724/3,740/3,771; fresh clones 3,192/3,279/3,373, 3,459/4,385/4,432, 3,700/4,147/6,731, 3,016/3,097/6,734, 2,887/2,940/2,948 and 4,417/4,889/8,195, 4,763/4,941/11,497, 3,925/3,995/5,134) |
 | gfx51 | PASS, snapshot `0x27ae8280` |
 | input | PASS, 13-char barcode, **261–300 ms**, delivery **0 ms** |
 | USB | 4/4 scenarios PASS |
