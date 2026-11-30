@@ -139,7 +139,7 @@ timing varies with host and QEMU topology.
 | text53 | PASS, card `0x809a41f2`, title ink 977, fault 618 |
 | raster52 | release PASS, 1920×1080 RGB565 500 primitives, **2.6–13.0 ms** min/median/max on the final timed frame (main 3,724/3,740/3,771; fresh clones 3,192/3,279/3,373, 3,459/4,385/4,432, 3,700/4,147/6,731, 3,016/3,097/6,734, 2,887/2,940/2,948 and 4,417/4,889/8,195, 4,763/4,941/11,497, 3,925/3,995/5,134, 2,780/2,868/3,854) |
 | gfx51 | PASS, snapshot `0x27ae8280` |
-| input | PASS, 13-char barcode, **261–300 ms**, delivery **0 ms** |
+| input | PASS, 13-char barcode, **250–300 ms**, delivery **0 ms** |
 | USB | 4/4 scenarios PASS |
 | power | PASS, normal **1.8–4.0 s** → critical **3.0–8.5 s (1.3–2.5x)** |
 | CASSAFS / VFS / VFS-write | PASS |
