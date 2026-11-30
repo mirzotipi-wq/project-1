@@ -135,11 +135,11 @@ timing varies with host and QEMU topology.
 |---|---|
 | comp54 | PASS, **59.8–59.9 fps / avg 16 ms / max 18–29 ms / late 0–1**, snapshot **`0x1204ca40`**, sentinel `0xffff00ff` |
 | text53 | PASS, card `0x809a41f2`, title ink 977, fault 618 |
-| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **2.9–6.8 ms** min/median/max on the final timed frame (main 3,724/3,740/3,771; fresh clones 3,192/3,279/3,373, 3,459/4,385/4,432, 3,700/4,147/6,731, 3,016/3,097/6,734 and 2,887/2,940/2,948) |
+| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **2.9–8.5 ms** min/median/max on the final timed frame (main 3,724/3,740/3,771; fresh clones 3,192/3,279/3,373, 3,459/4,385/4,432, 3,700/4,147/6,731, 3,016/3,097/6,734, 2,887/2,940/2,948 and 4,417/4,889/8,195) |
 | gfx51 | PASS, snapshot `0x27ae8280` |
 | input | PASS, 13-char barcode, **261–280 ms**, delivery **0 ms** |
 | USB | 4/4 scenarios PASS |
-| power | PASS, normal **1.8–3.1 s** → critical **3.0–5.2 s (1.3–1.8x)** |
+| power | PASS, normal **1.8–3.5 s** → critical **3.0–5.5 s (1.3–1.8x)** |
 | CASSAFS / VFS / VFS-write | PASS |
 | page cache | PASS, sale commit **max 19–34 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
 | FAT32 / VFS46 | PASS, 10,000 rows / 220,021 B / max line 21 / `0x8678e4e7` |
