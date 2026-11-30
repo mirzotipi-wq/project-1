@@ -240,8 +240,13 @@ fn testCompositor(heap_ptr: *heap.Heap) void {
         write("  comp verdict : FAIL\n", .{});
         return;
     };
-    if (screen.mode.width < W or screen.mode.height < H) {
-        write("  comp target  : FAIL (panel smaller than 1280x800)\n", .{});
+    // The proof asserts exact panel pixels, so it accepts only the panel it was
+    // written for. A larger or differently packed panel must be a new proof,
+    // not a sheared 1280-wide image written through the real stride.
+    if (screen.mode.width != W or screen.mode.height != H or
+        screen.mode.stride != W * 4 or mapFormat(screen.mode.format) != .bgrx8888)
+    {
+        write("  comp target  : FAIL (proof requires 1280x800 bgrx8888, stride 5120)\n", .{});
         write("  comp verdict : FAIL\n", .{});
         return;
     }
@@ -307,14 +312,7 @@ fn testCompositor(heap_ptr: *heap.Heap) void {
         write("  comp verdict : FAIL\n", .{});
         return;
     };
-    var comp = compositor.Compositor.init(
-        front.pixels,
-        back.pixels,
-        W,
-        H,
-        W * 4,
-        .bgrx8888,
-    ) catch {
+    var comp = compositor.Compositor.init(front, back.pixels) catch {
         write("  comp target  : FAIL (compositor geometry)\n", .{});
         write("  comp verdict : FAIL\n", .{});
         return;

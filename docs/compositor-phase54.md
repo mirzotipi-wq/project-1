@@ -36,6 +36,18 @@ source origin without moving the card. `addLayer`, `removeLayer`, `setLayerPosit
 regions. Invalid geometry, empty source/destination and a 17th layer are refused with
 explicit errors; the host tests exercise each refusal.
 
+## Panel contract
+
+`Compositor.init(front: gfx.Surface, back_pixels: []u8)` takes the caller's **real front
+surface**, not loose pixels plus an assumed packed layout. Its width, height, stride and
+format are authoritative, and the back surface is created with the same geometry. A padded
+front stride or a non-BGRX format is therefore handled by the same `gfx` row addressing as
+the panel. The live proof deliberately accepts only the exact panel it was written for:
+1280×800, BGRX8888, stride 5120. A larger or differently packed panel now prints
+`comp target : FAIL (proof requires 1280x800 bgrx8888, stride 5120)` instead of shearing a
+1280-wide image through the real stride. A host test uses a 20×10 BGRX front with 12 bytes
+of row padding and proves both the visible pixel and the padding survive present.
+
 ## Damage and double buffering
 
 The compositor reuses the phase-51 bounded damage set (8 rectangles). `render()` walks
@@ -56,7 +68,9 @@ and visibility. Moving it invalidates both the old and new clipped rectangles; t
 render restores the old pixels from the background/layers and blends the new cursor.
 It is not a hardware overlay plane: it is composited into the back buffer and then copied
 with the damaged rectangles. That is the honest QEMU path, because the bochs-display
-interface used by the proof exposes no cursor or overlay plane.
+interface used by the proof exposes no cursor or overlay plane. One host test moves the
+cursor off a red card and requires the card pixel under the old cursor to be restored, so
+the invalidation path cannot silently paint the compositor background over a layer.
 
 ## Cadence
 
@@ -76,9 +90,11 @@ start at the deadline, renders and presents inside the same interval, and requir
 
 `scrollTo` changes a layer's source origin within a taller source surface and clamps to
 the source height minus the viewport height. A `ScrollFn` hook is offered the row delta
-first; if it returns true the compositor counts a hardware scroll and does not copy the
-viewport, otherwise it invalidates the viewport and the normal damage path repaints it.
-The hook is host-tested. The live QEMU proof reports `hardware 0 software 2`: the
+first; if it returns true the compositor updates the source origin, counts a hardware
+scroll and **does not add a destination damage rectangle**, so a normal present cannot copy
+the viewport again. Otherwise it invalidates the viewport and the normal damage path
+repaints it. The host test asserts that the hardware branch leaves the damage set empty.
+The live QEMU proof reports `hardware 0 software 2`: the
 bochs-display panel has no scanout-offset interface, so the software branch is what the
 booted image actually exercises.
 
@@ -104,19 +120,19 @@ comp layers  : PASS 5 layers, z-order header>receipt>status>scroll>tile
 comp damage  : PASS 75 frames, max 39200 px (3.8%), avg 21309 px
 comp cursor  : PASS 24x32 at 830,650, old 0xff080b10, new 0xfff5f8fc
 comp scroll  : PASS source 0->140, 2 steps, hardware 0 software 2
-comp anim    : PASS 75 frames, 59.9 fps, avg 16 ms, max 19 ms, late 0
-comp timing  : render 1432 us, present 771 us, total 2204 us/frame
-comp receipt : PASS 80 lines, active 44/75 frames, thread spawned
+comp anim    : PASS 75 frames, 59.9 fps, avg 16 ms, max 18 ms, late 0
+comp timing  : render 1021 us, present 443 us, total 1464 us/frame
+comp receipt : PASS 80 lines, active 43/75 frames, thread spawned
 comp status  : PASS front 0xff1e6e4c, back 0xff1e6e4c, before 0xff8a5228
 comp pixels  : PASS bg 0xff080b10 header 0xff121c2c panel 0xff141b25 tile 0xff203046
 comp present : PASS front/back synchronized yes, snapshot 0x1204ca40
 comp verdict : PASS
 ```
 
-Across verification runs the same build measured **59.9 fps** with max intervals of
-**17–26 ms** and **0–1 late frame**; the latest run is the one above. The damage peak is
+Across main-tree and fresh-clone verification runs the same build measured **59.8–59.9
+fps** with max intervals of **18–26 ms** and **0–1 late frame**. The damage peak is
 **39,200 pixels (3.8%)** of the 1,024,000-pixel frame, average **21,309 pixels**. Render
-plus present costs **1.3–2.2 ms** per frame, leaving the rest of the 16.67 ms period for
+plus present costs **1.0–2.2 ms** per frame, leaving the rest of the 16.67 ms period for
 the rest of the OS.
 
 The harness independently opens the QEMU screendump and requires exact pixels:
@@ -159,16 +175,19 @@ generic “something broke”.
 
 ## Host tests
 
-`src/tests.zig` imports `lib/compositor.zig`; **289/289 host tests pass**, seven of them
+`src/tests.zig` imports `lib/compositor.zig`; **290/290 host tests pass**, eight of them
 new in phase 54:
 
 1. layer order, clipping and opacity composite exactly;
 2. double buffering leaves the front stale until present;
-3. cursor invalidation is independent of the layer tree;
-4. scroll clamps its source and reports the hardware hook path;
-5. layer limits and invalid geometry are refused without allocation;
-6. a 60 Hz frame clock counts cadence and late frames;
-7. damage is clipped to the target and present is a no-op without damage.
+3. cursor invalidation restores a layer underneath and the layer tree;
+4. a padded front stride is honored and its row padding survives present;
+5. scroll clamps its source, leaves no damage on the hardware hook path and invalidates
+   the software path;
+6. layer limits and invalid geometry are refused without allocation;
+7. a 60 Hz frame clock counts cadence and late frames;
+8. damage is clipped to the target, present is a no-op without damage, and a later 3×3
+   partial present leaves a sentinel pixel outside it untouched.
 
 ## All prior harnesses on this tree
 
@@ -183,7 +202,7 @@ assertion, count, CRC, timeout or budget changed:
 | CASSAFS | PASS; format/verify/corruption/fallback/absence |
 | VFS | PASS; mount/read/refusal/reboot |
 | VFS write | PASS; create 7 B `0xdb03992b`, overwrite 8 B `0x394478f0`; out-of-space and corruption refused |
-| page cache | PASS: sale commit **20 ms / 100 ms**, 64/64 pages, 344 evictions, 88 writebacks, 20 flushes, sale 33 B `0x12b569fa` (see topology note) |
+| page cache | PASS: sale commit **20–34 ms / 100 ms**, 64/64 pages, 344 evictions, 88 writebacks, 20 flushes, sale 33 B `0x12b569fa` (see topology note) |
 | FAT32 | PASS; 10,000 rows / 220,021 B / max line 21 / CRC32C `0x8678e4e7` |
 | VFS46 | PASS; three backends, tmpfs/chmod/locks/watches/remount |
 | retail | PASS; 239 records, 64 receipts, 128 lines, subtotal 42,020, units 160, cash 16,540, variance +50 |
@@ -191,28 +210,29 @@ assertion, count, CRC, timeout or budget changed:
 | storage49 | PASS; retry/quarantine/BadBlock/fsck/scrub and durability |
 | recovery50 | PASS; generation/slots/rollback/factory reset/support bundle |
 | gfx51 | PASS; screenshot snapshot `0x27ae8280` |
-| raster52 | release PASS; 1920×1080 RGB565 500 primitives, min 4692 / median 4819 / max 5674 µs |
+| raster52 | release PASS; 1920×1080 RGB565 500 primitives, **3,688–6,914 µs** across runs (main 4,692/4,819/5,674; fresh clone 3,688/3,913/6,914) |
 | text53 | PASS; card `920×700` at `180,50`, snapshot `0x809a41f2`, title ink 977, price ink 1518, fault 618 |
 
 **Page-cache topology note.** This runner exposes four host CPUs. The page-cache harness
 boots four TCG vCPUs; on this runner the four-vCPU topology starved the virtio completion
 poll and measured 105–195 ms, while the untouched phase-53 tree at `97c20a4` measured
 **122 ms** under the same four-vCPU topology. That is an environment/QEMU regression, not
-a phase-54 change. The unchanged harness passes at **20 ms** using its documented `QEMU`
+a phase-54 change. The unchanged harness passes at **20–34 ms** using its documented `QEMU`
 override with two vCPUs; no test code, assertion, count, CRC or budget was modified. The
 phase-54 compositor proof still uses four vCPUs.
 
 ## Files and commands
 
 - `src/lib/compositor.zig` — pure layer tree, damage compositing, double buffer, cursor,
-  scroll hook and frame clock; seven host tests;
+  scroll hook and frame clock; eight host tests;
 - `src/kernel/comp54.zig` — live five-layer scene, receipt worker, animation, cursor,
   scroll, status transition and test-only dropped-present fault;
 - `src/kernel/shell.zig` — `comp [test|inject|repair|info]` dispatch and help;
 - `src/tests.zig` — compositor host-test import;
-- `tools/qemu_comp54_test.py` — boots the real image, parses every serial check, samples
-  the final screendump, requires the amber/different failed image, repairs and requires the
-  exact original snapshot and image again;
+- `tools/qemu_comp54_test.py` — boots the real image, parses the compositor evidence
+  including the front/back boundary, samples the final screendump, requires the
+  amber/different failed image with only status/present/verdict failing, repairs and
+  requires the exact original snapshot and image again;
 - `docs/screenshots/comp54-card.png` — final repaired panel.
 
 ```sh
@@ -234,19 +254,19 @@ python3 tools/qemu_comp54_test.py
   has no scanout-offset interface, so the live proof exercises the fallback (two software
   scrolls, zero hardware scrolls).
 - **The frame loop busy-spins for the deadline.** It keeps one core awake during animation;
-  the measured 59.9 fps is not a low-power idle result. WFE added a millisecond of jitter
+  the measured 59.8–59.9 fps is not a low-power idle result. WFE added a millisecond of jitter
   and was rejected for this proof.
-- **59.9 fps, not 60.0.** The latest 75-frame window measured 59.9 fps with max 19 ms and
-  zero late frames; across runs max intervals were 17–26 ms with 0–1 late frame. This is
-  within the 0.1 fps reporting precision of the 60 Hz target but it is not a claim of a
-  perfectly periodic hardware vblank.
+- **59.8–59.9 fps, not 60.0.** The 75-frame windows measured 59.8–59.9 fps with max
+  18–26 ms and 0–1 late frame. This is within the 0.1–0.2 fps reporting precision of the
+  60 Hz target but it is not a claim of a perfectly periodic hardware vblank.
 - **One full-screen compositor instance**, no window manager, overlap-aware occlusion
   culling, tile cache, transforms, rotation, rounded layer corners, or per-layer clipping
   beyond the source rectangle. Every damage rectangle is recomposited through all layers
   that intersect it.
 - **Fixed bounds:** 16 layers, 8 damage rectangles, one back buffer. The live proof uses
   BGRX8888 and a 1280×800 panel; the pure API supports the phase-51 formats but only this
-  geometry/format is proven live.
+  geometry/format is proven live. The live proof now rejects any other panel outright; the
+  compositor library itself honors the front surface's real stride and format.
 - **QEMU TCG is not native hardware.** The timing and cadence are a QEMU proof, not a
   Cortex-A53/A72 measurement. No physical panel, GPU, cursor plane or scanout-offset
   hardware was tested.

@@ -5,11 +5,10 @@ Boots the real aarch64 kernel under QEMU and runs `comp test`. The kernel builds
 a five-layer POS scene in a 1280x800 back buffer, animates a tile over a 60 Hz
 software vblank while an 80-line receipt prints on a background thread, presents
 only damaged rectangles, moves the cursor plane, scrolls a taller list, and
-checks the front/back buffers. The harness independently inspects a final QEMU
-screendump at exact scene pixels, captures a mid-animation frame and requires the
-tile to have moved, then arms the test-only dropped-present fault. The stale
-status card must be visible in a second screendump and the kernel must print FAIL;
-repair must return the exact original image and snapshot.
+checks the front/back buffers. The harness independently inspects the final QEMU
+screendump at exact scene pixels, then arms the test-only dropped-present fault.
+The stale status card must be visible in a second screendump and the kernel must
+print FAIL; repair must return the exact original image and snapshot.
 
     zig build
     python3 tools/qemu_comp54_test.py
@@ -59,6 +58,8 @@ def load_rgb(ppm: Path):
 def parse_evidence(output: str) -> int:
     check("comp target  : PASS 1280x800 bgrx8888, back 4096000 B" in output,
           "compositor target geometry did not match:\n" + output[-5000:])
+    check("comp double  : PASS" in output,
+          "front-buffer double-buffer boundary did not pass:\n" + output[-5000:])
     check("comp layers  : PASS 5 layers, z-order header>receipt>status>scroll>tile" in output,
           "layer tree did not compose five layers:\n" + output[-5000:])
     damage = re.search(
@@ -167,6 +168,21 @@ def main() -> int:
         check("comp status  : FAIL" in bad, "stale status card was not rejected:\n" + bad[-5000:])
         check("comp present : FAIL" in bad, "stale front/back buffers were not rejected:\n" + bad[-5000:])
         check("comp verdict : FAIL" in bad, "faulted compositor still claimed PASS:\n" + bad[-5000:])
+        for unaffected in (
+            "comp target  : PASS",
+            "comp layers  : PASS",
+            "comp damage  : PASS",
+            "comp double  : PASS",
+            "comp cursor  : PASS",
+            "comp scroll  : PASS",
+            "comp anim    : PASS",
+            "comp timing  : render",
+            "comp receipt : PASS",
+            "comp pixels  : PASS",
+        ):
+            check(unaffected in bad, f"dropped present disturbed an unrelated check: {unaffected}\n" + bad[-5000:])
+        check(bad.count(" : FAIL") == 3,
+              f"dropped present produced more than the three expected failures:\n" + bad[-5000:])
         bad_ppm = machine.dir / "comp54-bad.ppm"
         machine.qmp.screendump(bad_ppm)
         bad_image = load_rgb(bad_ppm)

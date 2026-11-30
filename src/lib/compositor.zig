@@ -66,10 +66,6 @@ pub const ScrollFn = *const fn (context: ?*anyopaque, layer: *const Layer, delta
 
 pub const Stats = struct {
     frames: u32 = 0,
-    render_pixels: u64 = 0,
-    present_pixels: u64 = 0,
-    present_rects: u32 = 0,
-    max_damage_pixels: u64 = 0,
     cursor_moves: u32 = 0,
     scroll_steps: u32 = 0,
     hardware_scrolls: u32 = 0,
@@ -91,23 +87,23 @@ pub const Compositor = struct {
     scroll_context: ?*anyopaque = null,
     stats: Stats = .{},
 
-    pub fn init(
-        front_pixels: []u8,
-        back_pixels: []u8,
-        width: u32,
-        height: u32,
-        stride: u32,
-        format: gfx.Format,
-    ) Error!Compositor {
-        if (width == 0 or height == 0) return error.InvalidGeometry;
-        const front = gfx.Surface.init(front_pixels, width, height, stride, format) catch
-            return error.InvalidGeometry;
-        const back = gfx.Surface.init(back_pixels, width, height, stride, format) catch
-            return error.InvalidGeometry;
+    /// The front surface is the caller's real scanout view: its width, height,
+    /// stride and format are authoritative and copied into the back buffer. The
+    /// compositor never assumes a packed width*4 layout, so a padded stride or a
+    /// smaller panel cannot silently shear the image.
+    pub fn init(front: gfx.Surface, back_pixels: []u8) Error!Compositor {
+        if (front.width == 0 or front.height == 0) return error.InvalidGeometry;
+        const back = gfx.Surface.init(
+            back_pixels,
+            front.width,
+            front.height,
+            front.stride,
+            front.format,
+        ) catch return error.InvalidGeometry;
         var self = Compositor{
-            .width = width,
-            .height = height,
-            .format = format,
+            .width = front.width,
+            .height = front.height,
+            .format = front.format,
             .front = front,
             .back = back,
         };
@@ -192,12 +188,14 @@ pub const Compositor = struct {
         const delta = target - l.source.y;
         const hardware = if (self.scroll_hook) |hook| hook(self.scroll_context, l, delta) else false;
         l.source.y = target;
-        self.invalidate(l.dest);
         self.stats.scroll_steps += 1;
         if (hardware) {
+            // The hook owns the scanout shift; adding a destination damage rect
+            // would make the normal present path copy the viewport again.
             self.stats.hardware_scrolls += 1;
             return .hardware;
         }
+        self.invalidate(l.dest);
         self.stats.software_scrolls += 1;
         return .software;
     }
@@ -310,7 +308,6 @@ pub const Compositor = struct {
             self.drawCursor(rect);
             rendered += @as(u64, @intCast(rect.w)) * @as(u64, @intCast(rect.h));
         }
-        self.stats.render_pixels += rendered;
         return rendered;
     }
 
@@ -341,13 +338,9 @@ pub const Compositor = struct {
             self.copyRect(rect);
             copied += @as(u64, @intCast(rect.w)) * @as(u64, @intCast(rect.h));
         }
-        const rects: u32 = self.damage.count;
         self.damage.reset();
         self.front.damage.reset();
         self.stats.frames += 1;
-        self.stats.present_pixels += copied;
-        self.stats.present_rects += rects;
-        if (copied > self.stats.max_damage_pixels) self.stats.max_damage_pixels = copied;
         return copied;
     }
 
@@ -435,7 +428,7 @@ test "layer order, clipping and opacity composite exactly" {
     var blue = try testSurface(&blue_buf, 16, 16, .bgrx8888);
     red.clear(gfx.rgb(200, 20, 20));
     blue.clear(gfx.rgb(20, 20, 200));
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 32, 32, 32 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     comp.background = gfx.rgb(10, 14, 20);
     _ = try comp.addLayer(Layer.full(&red, 4, 4));
     _ = try comp.addLayer(.{
@@ -461,7 +454,7 @@ test "double buffering leaves the front stale until present" {
     const front = try testSurface(&front_buf, 40, 30, .bgrx8888);
     var card = try testSurface(&card_buf, 10, 10, .bgrx8888);
     card.clear(gfx.rgb(30, 180, 90));
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 40, 30, 40 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     comp.background = gfx.rgb(8, 12, 16);
     const index = try comp.addLayer(Layer.full(&card, 2, 2));
     const first = comp.render();
@@ -486,29 +479,56 @@ test "double buffering leaves the front stale until present" {
     try testing.expect(comp.synchronized());
 }
 
-test "cursor invalidation is independent of the layer tree" {
+test "cursor invalidation restores a layer underneath and the layer tree" {
     var front_buf = [_]u8{0} ** (24 * 24 * 4);
     var back_buf = [_]u8{0} ** (24 * 24 * 4);
+    var card_buf = [_]u8{0} ** (10 * 10 * 4);
     var cursor_buf = [_]u8{0} ** (4 * 4 * 4);
     const front = try testSurface(&front_buf, 24, 24, .bgrx8888);
+    var card = try testSurface(&card_buf, 10, 10, .bgrx8888);
+    card.clear(gfx.rgb(200, 30, 30));
     var cursor = try testSurface(&cursor_buf, 4, 4, .rgba8888);
     cursor.clear(gfx.rgba(0, 0, 0, 0));
     cursor.setPixel(1, 1, gfx.rgba(255, 255, 255, 255));
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 24, 24, 24 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     comp.background = gfx.rgb(5, 7, 9);
-    comp.setCursor(&cursor, 2, 3, true);
-    _ = comp.render();
-    _ = comp.present();
-    try testing.expectEqual(gfx.rgb(255, 255, 255), comp.front.pixelAt(3, 4));
-    try testing.expectEqual(gfx.rgb(5, 7, 9), comp.front.pixelAt(6, 4));
+    _ = try comp.addLayer(Layer.full(&card, 8, 8));
     comp.setCursor(&cursor, 16, 12, true);
     _ = comp.render();
-    try testing.expectEqual(gfx.rgb(255, 255, 255), comp.front.pixelAt(3, 4));
-    try testing.expectEqual(gfx.rgb(255, 255, 255), comp.back.pixelAt(17, 13));
     _ = comp.present();
-    try testing.expectEqual(gfx.rgb(5, 7, 9), comp.front.pixelAt(3, 4));
     try testing.expectEqual(gfx.rgb(255, 255, 255), comp.front.pixelAt(17, 13));
+    try testing.expectEqual(gfx.rgb(200, 30, 30), comp.front.pixelAt(10, 10));
+    comp.setCursor(&cursor, 0, 0, true);
+    _ = comp.render();
+    try testing.expectEqual(gfx.rgb(255, 255, 255), comp.back.pixelAt(1, 1));
+    _ = comp.present();
+    // The old cursor centre was over the card, not the compositor background.
+    try testing.expectEqual(gfx.rgb(200, 30, 30), comp.front.pixelAt(17, 13));
+    try testing.expectEqual(gfx.rgb(255, 255, 255), comp.front.pixelAt(1, 1));
     try testing.expectEqual(@as(u32, 2), comp.stats.cursor_moves);
+}
+
+test "front stride and row padding are honored" {
+    const width: u32 = 20;
+    const height: u32 = 10;
+    const stride: u32 = width * 4 + 12;
+    var front_buf = [_]u8{0xA5} ** (stride * height);
+    var back_buf = [_]u8{0} ** (stride * height);
+    var card_buf = [_]u8{0} ** (6 * 4 * 4);
+    const front = try gfx.Surface.init(&front_buf, width, height, stride, .bgrx8888);
+    var card = try testSurface(&card_buf, 6, 4, .bgrx8888);
+    card.clear(gfx.rgb(12, 190, 80));
+    var comp = try Compositor.init(front, back_buf[0..]);
+    comp.background = gfx.rgb(2, 4, 6);
+    _ = try comp.addLayer(Layer.full(&card, 4, 3));
+    _ = comp.render();
+    _ = comp.present();
+    try testing.expectEqual(gfx.rgb(12, 190, 80), comp.front.pixelAt(5, 4));
+    try testing.expectEqual(gfx.rgb(2, 4, 6), comp.front.pixelAt(19, 9));
+    // Every byte after the visible row is padding and must survive present.
+    try testing.expectEqual(@as(u8, 0xA5), front_buf[stride + width * 4]);
+    try testing.expectEqual(@as(u8, 0xA5), front_buf[stride * 9 + width * 4 + 11]);
+    try testing.expectEqual(stride, comp.front.stride);
 }
 
 fn scrollHook(context: ?*anyopaque, _: *const Layer, delta: i32) bool {
@@ -524,7 +544,7 @@ test "scroll clamps its source and reports the hook path" {
     const front = try testSurface(&front_buf, 12, 12, .bgrx8888);
     var list = try testSurface(&list_buf, 12, 40, .bgrx8888);
     list.clear(gfx.rgb(40, 60, 80));
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 12, 12, 12 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     comp.background = gfx.rgb(0, 0, 0);
     const index = try comp.addLayer(.{
         .surface = &list,
@@ -533,27 +553,32 @@ test "scroll clamps its source and reports the hook path" {
     });
     var moved: u32 = 0;
     comp.setScrollHook(scrollHook, &moved);
+    comp.damage.reset();
     try testing.expectEqual(ScrollOutcome.hardware, try comp.scrollTo(index, 7));
     try testing.expectEqual(@as(u32, 7), moved);
     try testing.expectEqual(@as(u32, 1), comp.stats.hardware_scrolls);
     try testing.expectEqual(@as(i32, 7), comp.layers[index].source.y);
+    // The hardware path owns the scanout shift and must not queue a viewport copy.
+    try testing.expectEqual(@as(u8, 0), comp.damage.count);
     try testing.expectEqual(ScrollOutcome.unchanged, try comp.scrollTo(index, 7));
     comp.setScrollHook(null, null);
     try testing.expectEqual(ScrollOutcome.software, try comp.scrollTo(index, 100));
     try testing.expectEqual(@as(i32, 28), comp.layers[index].source.y);
     try testing.expectEqual(@as(u32, 1), comp.stats.software_scrolls);
+    try testing.expect(comp.damage.count > 0);
 }
 
 test "layer limits and invalid geometry are refused without allocation" {
     var buf = [_]u8{0} ** (8 * 8 * 4);
     var front = try testSurface(&buf, 8, 8, .bgrx8888);
     var back_buf = [_]u8{0} ** (8 * 8 * 4);
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 8, 8, 8 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     var empty = Layer.full(&front, 0, 0);
     empty.dest.w = 0;
     try testing.expectError(error.InvalidLayer, comp.addLayer(empty));
-    var too_small = [_]u8{0} ** 4;
-    try testing.expectError(error.InvalidGeometry, Compositor.init(&too_small, back_buf[0..], 8, 8, 32, .bgrx8888));
+    var invalid_front = front;
+    invalid_front.width = 0;
+    try testing.expectError(error.InvalidGeometry, Compositor.init(invalid_front, back_buf[0..]));
     var layers: [max_layers + 1]Layer = undefined;
     for (&layers) |*l| {
         l.* = Layer.full(&front, 0, 0);
@@ -586,7 +611,7 @@ test "damage is clipped to the target and present is a no-op without damage" {
     var front_buf = [_]u8{0} ** (10 * 10 * 4);
     var back_buf = [_]u8{0} ** (10 * 10 * 4);
     const front = try testSurface(&front_buf, 10, 10, .bgrx8888);
-    var comp = try Compositor.init(front.pixels, back_buf[0..], 10, 10, 10 * 4, .bgrx8888);
+    var comp = try Compositor.init(front, back_buf[0..]);
     comp.background = gfx.rgb(1, 2, 3);
     comp.damage.reset();
     comp.invalidate(.{ .x = -5, .y = -5, .w = 4, .h = 4 });
@@ -599,4 +624,14 @@ test "damage is clipped to the target and present is a no-op without damage" {
     try testing.expectEqual(@as(u64, 100), comp.render());
     try testing.expectEqual(@as(u64, 100), comp.present());
     try testing.expectEqual(gfx.rgb(1, 2, 3), comp.front.pixelAt(9, 9));
+
+    // A later partial present must not copy the whole front buffer over a
+    // sentinel pixel outside the damaged rectangle.
+    comp.front.setPixel(8, 8, gfx.rgb(9, 8, 7));
+    comp.damage.reset();
+    comp.invalidate(.{ .x = 2, .y = 2, .w = 3, .h = 3 });
+    try testing.expectEqual(@as(u64, 9), comp.render());
+    try testing.expectEqual(@as(u64, 9), comp.present());
+    try testing.expectEqual(gfx.rgb(9, 8, 7), comp.front.pixelAt(8, 8));
+    try testing.expectEqual(gfx.rgb(1, 2, 3), comp.front.pixelAt(3, 3));
 }

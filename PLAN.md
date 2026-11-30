@@ -2975,20 +2975,23 @@ plane, hardware-scroll fast path.
 **Shipped.** `src/lib/compositor.zig` is the pure Zig policy layer above phase-51 `gfx`:
 a bounded **16-layer** tree with source/destination viewport rectangles, straight 8-bit
 opacity, clipped composition, an independent RGBA cursor invalidation path, a
-`ScrollFn` scanout hook with a software fallback, and a `FrameClock` that advances an
-absolute 60 Hz grid so one preemption cannot permanently shift later frames. Rendering
-is allocation-free: the kernel lends the front panel, one 4,096,000-byte back buffer and
-the layer sources. `render()` recomposites only the pending damage rectangles (bounded
-at 8) into the back buffer; `present()` copies exactly those rectangles to the front and
-clears damage only after the copy. The front buffer therefore never shows a half-composed
-frame.
+`ScrollFn` scanout hook that skips viewport damage on the hardware path and falls back
+to software, and a `FrameClock` that advances an absolute 60 Hz grid so one preemption
+cannot permanently shift later frames. `Compositor.init` takes the caller's real front
+surface, so padded strides and formats are honored instead of assuming a packed 1280×4
+layout. Rendering is allocation-free: the kernel lends the front panel, one 4,096,000-byte
+back buffer and the layer sources. `render()` recomposites only the pending damage
+rectangles (bounded at 8) into the back buffer; `present()` copies exactly those rectangles
+to the front and clears damage only after the copy. The front buffer therefore never
+shows a half-composed frame. The live proof accepts only its exact 1280×800 BGRX panel
+and fails the target check on anything else rather than shearing the image.
 
 `src/kernel/comp54.zig` proves it live on the real 1280×800 BGRX panel: header, receipt,
 payment status, taller scrolling list and 140×140 tile over five layers, with an 80-line
 receipt worker printing from a scheduler thread pinned off the compositor core. A
-75-frame animation measured **59.9 fps**, avg **16 ms**, max **19 ms**, **0 late**, with
-**39,200 px (3.8%)** peak damage and avg **21,309 px**; render **1,432 µs**, present
-**771 µs**, total **2,204 µs/frame**. The cursor moves to **830,650** and restores black
+75-frame animation measured **59.8–59.9 fps**, avg **16 ms**, max **18–26 ms**, **0–1
+late**, with **39,200 px (3.8%)** peak damage and avg **21,309 px**; render **1,021–1,432
+µs**, present **443–771 µs**, total **1,464–2,204 µs/frame**. The cursor moves to **830,650** and restores black
 at **900,600** (`old 0xff080b10`, `new 0xfff5f8fc`); the list scrolls source **0→140** in
 two steps (`hardware 0 software 2`, because bochs-display has no scanout offset); the
 status changes amber→green in both buffers; the full-frame snapshot is
@@ -2996,25 +2999,25 @@ status changes amber→green in both buffers; the full-frame snapshot is
 holds stale amber `0xff8a5228`, the kernel prints `comp status : FAIL`, `comp present :
 FAIL` and `comp verdict : FAIL`, and a QEMU screendump confirms the amber card; all
 unrelated checks still PASS. `comp repair` returns the exact same snapshot and screenshot
-and PASS. **289/289 host tests (+7)**; `tools/qemu_comp54_test.py` checks every serial
-assertion and the exact screenshot pixels (`8,11,16` background, `18,28,44` header,
+and PASS. **290/290 host tests (+8)**; `tools/qemu_comp54_test.py` parses the compositor
+evidence including the front/back boundary and the exact screenshot pixels (`8,11,16` background, `18,28,44` header,
 `36,120,220` accent, `20,27,37` panel, `30,110,76` approved), requires the failed image
 difference to stay inside the status card, and archives
 `docs/screenshots/comp54-card.png`. All sixteen prior harnesses PASS one at a time on this
 tree: input **13 chars / 259 ms / 0 ms**, USB **4/4**, power **2319→3582 ms (1.54x)**,
-CASSAFS/VFS/VFS-write, page cache **20 ms / 64/64 / 344 evictions / 88 writebacks / 20
-flushes / sale 33 B `0x12b569fa`** (two-vCPU TCG override on this four-host-CPU runner;
+CASSAFS/VFS/VFS-write, page cache **20–34 ms / 64/64 / 344 evictions / 88 writebacks /
+20 flushes / sale 33 B `0x12b569fa`** (two-vCPU TCG override on this four-host-CPU runner;
 the four-vCPU run and untouched phase-53 both measured 105–195 ms / 122 ms, an environment
 regression with no assertion changed), FAT32/VFS46 **10,000 rows / 220,021 B / max line
 21 / `0x8678e4e7`**, retail **239 records / 64 receipts / 128 lines**, sales48 **3
 transactions / 6 units / 1,555 cents**, storage49, recovery50 **1312 B / `0x66d093ce` / audit
-576 B**, gfx51 **`0x27ae8280`**, raster52 release **4,692/4,819/5,674 µs**, text53 card
+576 B**, gfx51 **`0x27ae8280`**, raster52 release **3,688–6,914 µs**, text53 card
 **`0x809a41f2`** with title ink **977→618** on the fault. Honest limits: QEMU exposes no
 hardware vsync or page flip, so the 60 Hz deadline is a software vblank and the final
 present is a CPU row copy; the cursor is software-composited, not a hardware plane; the
-scroll hook is host-tested but the live proof exercises the software path; the frame loop
-busy-spins one core; 59.9 fps is within 0.1 fps reporting precision of 60 Hz but not a
-claim of a perfectly periodic physical vblank; one full-screen compositor, no window
+scroll hook is host-tested (including no viewport damage) but the live proof exercises the
+software path; the frame loop busy-spins one core; 59.8–59.9 fps is within reporting
+precision of 60 Hz but not a claim of a perfectly periodic physical vblank; one full-screen compositor, no window
 manager, occlusion culling, transforms, rotation, tile cache or per-layer rounded clipping;
 QEMU TCG is not native hardware. `tools/qemu_comp54_test.py`; design
 `docs/compositor-phase54.md`.
