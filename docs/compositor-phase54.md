@@ -134,7 +134,9 @@ comp present : PASS front/back synchronized yes, snapshot 0x1204ca40
 comp verdict : PASS
 ```
 
-Across main-tree, fresh-clone and audit runs the same build measured **59.8–59.9 fps**
+The fresh-clone phase-55 rerun measured 59.9 fps, max 18 ms, late 0, render 1,095 µs,
+present 532 µs, total 1,628 µs/frame and receipt active 45/75. Across main-tree,
+fresh-clone and audit runs the same build measured **59.8–59.9 fps**
 (one contended host run stalled to 50.7 fps / 58.9 fps before passing unchanged in
 isolation) with max intervals of **18–29 ms** and **0–1 late frame**. The damage peak is
 **39,200 pixels (3.8%)** of the 1,024,000-pixel frame, average **21,309 pixels**. Render

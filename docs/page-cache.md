@@ -70,7 +70,7 @@ QEMU 8.2.2, `tools/qemu_page_cache_test.py`:
   **22 cumulative readahead reads**, 0 readahead errors;
 - benchmark (earlier host): **8 sale-sized commits, 27–38 ms observed / 100 ms across
   verification runs** (the final verification run printed 38 ms); the current runner is
-  **20–37 ms** (latest phase-55 verification 34 ms) with the two-vCPU override described below, catalog
+  **20–37 ms** (23–34 ms across the phase-55 main and fresh-clone runs) with the two-vCPU override described below, catalog
   **16 reads / 1,264 B**, 88% hit;
 - pressure: **64/64 pages, 344 evictions, 88 writebacks, 20 flushes**, 0 dirty
   after the commits;

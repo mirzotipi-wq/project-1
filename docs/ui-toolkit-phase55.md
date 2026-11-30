@@ -121,21 +121,25 @@ ring `255,206,84` at `1071,702`, and a bounding box covering the whole frame.
 
 ## Prior harnesses on this tree
 
-Run one at a time on the phase-55 tree; USB needed an isolated rerun after a
-host prompt timeout and sales48 an isolated rerun after a virtio timeout. No
-assertion, timeout or threshold was changed.
+Run one at a time on the phase-55 tree and again in a fresh clone at the pushed
+SHA; USB needed an isolated rerun after a host prompt timeout, CASSAFS after a
+virtio timeout, and raster52 was rerun after an unchanged debug-vs-release
+build mismatch (its documented release-build requirement). No assertion,
+timeout or threshold was changed. Figures below are the observed range across
+the phase-55 main-tree and fresh-clone runs, not a best-case single run;
+timing varies with host and QEMU topology.
 
 | Harness | Final observed result |
 |---|---|
-| comp54 | PASS, **59.9 fps / avg 16 ms / max 22 ms / late 0**, snapshot **`0x1204ca40`**, sentinel `0xffff00ff` |
+| comp54 | PASS, **59.8–59.9 fps / avg 16 ms / max 18–22 ms / late 0**, snapshot **`0x1204ca40`**, sentinel `0xffff00ff` |
 | text53 | PASS, card `0x809a41f2`, title ink 977, fault 618 |
-| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **3,724 / 3,740 / 3,771 µs** min/median/max on the final timed frame |
+| raster52 | release PASS, 1920×1080 RGB565 500 primitives, **3,192–3,771 µs** min/median/max on the final timed frame (main 3,724/3,740/3,771; clone 3,192/3,279/3,373) |
 | gfx51 | PASS, snapshot `0x27ae8280` |
-| input | PASS, 13-char barcode, **280 ms**, delivery **0 ms** |
+| input | PASS, 13-char barcode, **261–280 ms**, delivery **0 ms** |
 | USB | 4/4 scenarios PASS |
-| power | PASS, **1,837 → 2,989 ms (1.63x)** |
+| power | PASS, normal **1,837–1,900 ms** → critical **2,989–3,379 ms (1.63–1.78x)** |
 | CASSAFS / VFS / VFS-write | PASS |
-| page cache | PASS, sale commit **max 34 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
+| page cache | PASS, sale commit **max 23–34 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
 | FAT32 / VFS46 | PASS, 10,000 rows / 220,021 B / max line 21 / `0x8678e4e7` |
 | retail | PASS, 239 records / 64 receipts / 128 lines |
 | sales48 | PASS, 3 transactions / 6 units / 1,555 cents |
