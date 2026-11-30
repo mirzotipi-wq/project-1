@@ -142,7 +142,7 @@ timing varies with host and QEMU topology.
 | USB | 4/4 scenarios PASS |
 | power | PASS, normal **1.8–4.0 s** → critical **3.0–8.5 s (1.3–2.5x)** |
 | CASSAFS / VFS / VFS-write | PASS |
-| page cache | PASS, sale commit **max 19–40 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
+| page cache | PASS, sale commit **max 19–60 ms / 100 ms**, 64/64 pages, sale `0x12b569fa` |
 | FAT32 / VFS46 | PASS, 10,000 rows / 220,021 B / max line 21 / `0x8678e4e7` |
 | retail | PASS, 239 records / 64 receipts / 128 lines |
 | sales48 | PASS, 3 transactions / 6 units / 1,555 cents |
