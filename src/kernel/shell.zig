@@ -44,6 +44,7 @@ const gfx51 = @import("gfx51.zig");
 const raster52 = @import("raster52.zig");
 const text53 = @import("text53.zig");
 const comp54 = @import("comp54.zig");
+const ui55 = @import("ui55.zig");
 const bochs_display = @import("../devices/bochs_display.zig");
 const virtio_blk = @import("../devices/virtio_blk.zig");
 const virtio_mmio = @import("../devices/virtio_mmio.zig");
@@ -105,6 +106,7 @@ fn printHelp() void {
         \\  raster [test|inject|repair|info]          phase-52 rounded rects, AA lines/arcs, gradients
         \\  text [test|inject|repair|info]            phase-53 TrueType text, kerning, cache
         \\  comp [test|inject|repair|info|motion n]   phase-54 layers, damage, double buffer, cursor
+        \\  ui [test|inject|repair|info]              phase-55 settings UI, layout, focus, invalidation
         \\  input [info|dump <n>|scan <text>|viz <s>|prefix|suffix|minlen|gap|charset|reset]
         \\  keymap [info|map <from> <to>|reset]        key remapping table
         \\  hid                  decode USB HID boot reports through the same queue
@@ -3396,6 +3398,8 @@ fn execute(ctx: Context, line: []const u8) void {
         text53.command(ctx.heap, &tokens);
     } else if (std.mem.eql(u8, command, "comp")) {
         comp54.command(ctx.heap, &tokens);
+    } else if (std.mem.eql(u8, command, "ui")) {
+        ui55.command(ctx.heap, &tokens);
     } else if (std.mem.eql(u8, command, "input")) {
         cmdInput(&tokens);
     } else if (std.mem.eql(u8, command, "keymap")) {

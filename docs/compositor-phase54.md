@@ -125,9 +125,9 @@ comp layers  : PASS 5 layers, z-order header>receipt>status>scroll>tile
 comp damage  : PASS 75 frames, max 39200 px (3.8%), avg 21309 px
 comp cursor  : PASS 24x32 at 830,650, old 0xff080b10, new 0xfff5f8fc
 comp scroll  : PASS source 0->140, 2 steps, hardware 0 software 2
-comp anim    : PASS 75 frames, 59.9 fps, avg 16 ms, max 18 ms, late 0
-comp timing  : render 1021 us, present 443 us, total 1464 us/frame
-comp receipt : PASS 80 lines, active 43/75 frames, thread spawned
+comp anim    : PASS 75 frames, 59.9 fps, avg 16 ms, max 22 ms, late 0
+comp timing  : render 1727 us, present 615 us, total 2342 us/frame
+comp receipt : PASS 80 lines, active 47/75 frames, thread spawned
 comp status  : PASS front 0xff1e6e4c, back 0xff1e6e4c, before 0xff8a5228
 comp pixels  : PASS bg 0xff080b10 header 0xff121c2c panel 0xff141b25 tile 0xff203046
 comp present : PASS front/back synchronized yes, snapshot 0x1204ca40
@@ -138,7 +138,7 @@ Across main-tree, fresh-clone and audit runs the same build measured **59.8–59
 (one contended host run stalled to 50.7 fps / 58.9 fps before passing unchanged in
 isolation) with max intervals of **18–29 ms** and **0–1 late frame**. The damage peak is
 **39,200 pixels (3.8%)** of the 1,024,000-pixel frame, average **21,309 pixels**. Render
-plus present costs **1.0–2.2 ms** per frame, leaving the rest of the 16.67 ms period for
+plus present costs **1.0–2.5 ms** per frame, leaving the rest of the 16.67 ms period for
 the rest of the OS.
 
 The harness independently opens the QEMU screendump and requires exact pixels:
